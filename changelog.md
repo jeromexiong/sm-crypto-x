@@ -1,7 +1,7 @@
 ## 0.2.0（2026-12-22）
 **架构重构**：4 套实现（H5 JS vendor / Android Kotlin / iOS Swift+BigInt / 小程序 JS vendor）→ 单一 Rust 核心 + uasm 全平台输出，显著降低维护面。
 
-- 核心：`native/rust`（sm2/sm3/sm4 + C ABI），语义对齐 sm-crypto 0.5.9，658 项全矩阵对拍通过（`test/diff.mjs`）。
+- 核心：`native/rust`（sm2/sm3/sm4 + C ABI），语义对齐 sm-crypto 0.5.9，691 项全矩阵对拍通过（`test/diff.mjs`，wasm 与 NAPI 两套胶水各跑一遍）。
 - 产物：H5 / 微信小程序 WebAssembly（emscripten 纯 C 导出 + post-js 胶水，**无 embind、无 `0n`，Web 构建不再需要 `-sWASM_BIGINT=0`**）；Android `libUasmSmCryptoX.so`（arm64-v8a / x86_64）；iOS `UasmSmCryptoX.xcframework`（真机 + 模拟器，最低 iOS 15）；HarmonyOS `libUasmSmCryptoX.so`（arm64-v8a / x86_64，`uni-gyp --runtime=dual` ArkTS / JSVM 双运行时）。
 - 入口：`utssdk/web`、`utssdk/app-js`、`utssdk/app-harmony`、`utssdk/mp-weixin` 四入口签名一致；Android / iOS 蒸汽模式 / 原生引擎共用 `app-js`（`uni.loadUasmSync`），HarmonyOS 走 `app-harmony`（导出 `SmCryptoX` uasm 契约，编译器注入类型参数），不再区分 `app-android` / `app-ios` 实现。
 - HarmonyOS：补齐 `uasm/app-harmony` 与 `utssdk/app-harmony`（需蒸汽模式；构建需 HarmonyOS NDK `OHOS_NDK_HOME`，`./build-native.sh harmony`）。
