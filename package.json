@@ -1,7 +1,7 @@
 {
   "id": "sm-crypto-x",
   "displayName": "sm-crypto-x 国密 SM2 SM3 SM4 加密封装",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "sm-crypto 语义对齐 + ECDH/PBKDF2/CTR 增强；Rust 核心经 uasm 输出 H5、小程序 WebAssembly 与 Android/iOS/鸿蒙原生库",
   "keywords": [
     "sm2",
@@ -14,7 +14,7 @@
   "engines": {
     "HBuilderX": "^5.31.0",
     "uni-app-x": "^5.31",
-    "uni-app": ""
+    "uni-app": "^3.9.0"
   },
   "dcloudext": {
     "type": "uts",
@@ -42,34 +42,68 @@
   "uni_modules": {
     "platforms": {
       "client": {
+        "uni-app": {
+          "vue": {
+            "vue2": "x",
+            "vue3": "√"
+          },
+          "web": {
+            "chrome": "√",
+            "safari": "√"
+          },
+          "app": {
+            "vue": "x",
+            "nvue": "x",
+            "android": "x",
+            "ios": "x",
+            "harmony": "x"
+          },
+          "mp": {
+            "weixin": {
+              "extVersion": "0.3.0",
+              "minVersion": "2.25.3"
+            },
+            "alipay": "x",
+            "toutiao": "x",
+            "baidu": "x",
+            "kuaishou": "x",
+            "jd": "x",
+            "qq": "x",
+            "lark": "x"
+          },
+          "quickapp": {
+            "huawei": "x",
+            "union": "x"
+          }
+        },
         "uni-app-x": {
           "web": {
             "chrome": {
-              "extVersion": "0.2.0",
+              "extVersion": "0.3.0",
               "minVersion": "80"
             },
             "safari": {
-              "extVersion": "0.2.0",
+              "extVersion": "0.3.0",
               "minVersion": "12"
             }
           },
           "app": {
             "android": {
-              "extVersion": "0.2.0",
+              "extVersion": "0.3.0",
               "minVersion": "23"
             },
             "ios": {
-              "extVersion": "0.2.0",
+              "extVersion": "0.3.0",
               "minVersion": "15"
             },
             "harmony": {
-              "extVersion": "0.2.0",
+              "extVersion": "0.3.0",
               "minVersion": "5.0.0"
             }
           },
           "mp": {
             "weixin": {
-              "extVersion": "0.2.0",
+              "extVersion": "0.3.0",
               "minVersion": "2.25.3"
             }
           }

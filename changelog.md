@@ -1,3 +1,12 @@
+## 0.3.0 (2026-12-22)
+**uni-app（vue3）支持**：H5 与微信小程序新增兼容加载层，同一套 API 现可同时服务 uni-app x 与 uni-app（vue3）。
+
+- fallback：`utssdk/wasm-loader.js` + `utssdk/smx-wasm-b64.js`（wasm 的 base64 内嵌，`build-wasm.sh` 生成）；经 emscripten `instantiateWasm` 钩子注入 `WebAssembly`（H5）/ `WXWebAssembly`（小程序，ArrayBuffer 入参）实例化，零静态资源拷贝、零 URL 解析。
+- 双宿主隔离：`#ifdef UNI-APP-X` / `#ifndef UNI-APP-X` 条件编译切换加载路径（uni-app x 走 `uni.loadUasm`，uni-app（vue3）走 fallback），互不打包对方代码，产物零冗余。
+- 范围：uni-app（vue3）≥ 3.9 仅支持 H5 / 微信小程序（App 端 uasm / Node-API 运行时为 uni-app x 专属）；vue2 不支持；App 端 uni-app（vue3）用户请用上游 sm-crypto。
+- 声明：`engines."uni-app": "^3.9.0"`；`platforms.client."uni-app"`（vue3 / web / mp-weixin 支持，App 与 vue2 标 x）。
+- 验证：691 项全矩阵对拍第三后端（`SMX_TEST_FALLBACK=1`）全绿；uni-app（vue3）真实项目 H5 浏览器实测（SM2/SM3/SM4/CTR/PBKDF2）与 mp-weixin 产物 `test/mp-vue3-sim.mjs` 冒烟（WXWebAssembly 仿真）；uni-app x H5 回归通过（uasm 路径不变、产物零 fallback 冗余）。
+
 ## 0.2.0 (2026-12-22)
 **架构重构**：4 套实现（H5 JS vendor / Android Kotlin / iOS Swift+BigInt / 小程序 JS vendor）→ 单一 Rust 核心 + uasm 全平台输出，显著降低维护面。
 

@@ -8,12 +8,17 @@ import ref from './ref/sm-crypto-0.5.9.esm.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 // SMX_TEST_NAPI=1 时打 NAPI 胶水（宿主 .node，用 native/build-napi-test.sh 构建），
-// 否则打 wasm 胶水（web/mp 共用）。同一套用例必须两套胶水全绿。
+// SMX_TEST_FALLBACK=1 时打 uni-app（vue3）fallback 加载器（utssdk/wasm-loader.js + 内嵌 wasm），
+// 否则打 wasm 胶水（web/mp 共用，uasm 直连）。同一套用例必须各后端全绿。
 let smx
 if (process.env.SMX_TEST_NAPI === '1') {
   const require = createRequire(import.meta.url)
   smx = require(path.join(here, 'smx_napi_test.node'))
   console.log('[diff] 被测：NAPI 胶水（宿主 .node）')
+} else if (process.env.SMX_TEST_FALLBACK === '1') {
+  const { loadSmxModule } = await import('../utssdk/wasm-loader.js')
+  smx = await loadSmxModule()
+  console.log('[diff] 被测：uni-app（vue3）fallback 加载器（utssdk/wasm-loader.js）')
 } else {
   const Module = (await import('../uasm/web/sm-crypto-x.js')).default
   const wasmBytes = fs.readFileSync(path.join(here, '..', 'uasm', 'web', 'sm-crypto-x.wasm'))

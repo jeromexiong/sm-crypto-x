@@ -10,7 +10,7 @@
     "build:app": "./build-native.sh",
     "build:harmony": "./build-native.sh harmony",
     "build:napi-test": "./build-napi-test.sh",
-    "test": "node ../test/diff.mjs && SMX_TEST_NAPI=1 node ../test/diff.mjs && node ../test/mp-sim.mjs && node ../test/harmony-sim.mjs"
+    "test": "node ../test/diff.mjs && SMX_TEST_NAPI=1 node ../test/diff.mjs && SMX_TEST_FALLBACK=1 node ../test/diff.mjs && node ../test/mp-sim.mjs && node ../test/harmony-sim.mjs"
   },
   "devDependencies": {
     "@dcloudio/uni-gyp": "^1.2.0"

@@ -39,4 +39,7 @@ cp "$OUT_WEB/sm-crypto-x.js" "$OUT_MP/sm-crypto-x.js"
 node -e "const z=require('zlib'),fs=require('fs');fs.writeFileSync(process.argv[2],z.brotliCompressSync(fs.readFileSync(process.argv[1]),{params:{[z.constants.BROTLI_PARAM_QUALITY]:11}}))" \
   "$OUT_WEB/sm-crypto-x.wasm" "$OUT_MP/sm-crypto-x.wasm.br"
 rm -f "$OUT_MP/sm-crypto-x.wasm"
+# uni-app（vue3）fallback 内嵌 wasm（utssdk/wasm-loader.js 引用；uni-app x 走 uasm，不用此文件）
+node -e "const fs=require('fs');const b=fs.readFileSync(process.argv[1]);const b64=b.toString('base64');fs.writeFileSync(process.argv[2],'/* sm-crypto-x wasm 二进制的 base64 内嵌（构建生成物，由 native/build-wasm.sh 生成）\n *\n * 仅供 uni-app（vue3）fallback 加载使用（utssdk/wasm-loader.js）；\n * uni-app x 走 uasm 机制加载 uasm/web/sm-crypto-x.wasm，不引用本文件。\n * 来源：uasm/web/sm-crypto-x.wasm（'+b.length+' bytes → base64 '+b64.length+' chars）\n */\nexport const SMX_WASM_B64 = \"'+b64+'\"\n')" \
+  "$OUT_WEB/sm-crypto-x.wasm" "$PLUGIN/utssdk/smx-wasm-b64.js"
 ls -la "$OUT_WEB" "$OUT_MP"

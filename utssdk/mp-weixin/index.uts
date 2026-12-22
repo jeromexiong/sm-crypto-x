@@ -2,7 +2,8 @@
  * 微信小程序入口：sm-crypto-x（Rust/uasm 单核实现）
  *
  * 对外契约见 ../interface.uts；与 web / app-js 入口签名一致。
- * uasm 走 WXWebAssembly（wasm + 编译器注入的加载胶水），异步加载。
+ * uni-app x 走 uasm（WXWebAssembly + 编译器注入的加载胶水），异步加载；
+ * uni-app（vue3）没有 uasm 机制，走 wasm-loader.js fallback（内嵌 wasm + WXWebAssembly），异步加载。
  *
  * 随机数：小程序 appservice 没有全局 crypto，而 wx.getRandomValues 是异步 API，
  * 因此 ./rng-shim.js 在模块加载即预取安全随机池并安装同步 getRandomValues 垫片；
@@ -10,6 +11,9 @@
  */
 
 import { ensureRngReady } from './rng-shim.js'
+// #ifndef UNI-APP-X
+import { loadSmxModule } from '../wasm-loader.js'
+// #endif
 
 let modPromise : Promise<void> | null = null
 let mod : any | null = null
@@ -17,9 +21,16 @@ let mod : any | null = null
 function load() : Promise<void> {
 	if (mod != null) return Promise.resolve()
 	if (modPromise == null) {
+		// #ifdef UNI-APP-X
 		modPromise = uni.loadUasm('uni_modules/sm-crypto-x').then((m : any) : void => {
 			mod = m
 		})
+		// #endif
+		// #ifndef UNI-APP-X
+		modPromise = loadSmxModule().then((m : any) : void => {
+			mod = m
+		})
+		// #endif
 	}
 	return modPromise
 }

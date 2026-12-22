@@ -2,11 +2,16 @@
  * H5 入口：sm-crypto-x（Rust/uasm 单核实现）
  *
  * 对外契约见 ../interface.uts；各平台入口（web / app-js / mp-weixin）签名一致，
- * 仅加载方式不同：H5 与小程序走 uni.loadUasm（异步），App 走 uni.loadUasmSync。
+ * 仅加载方式不同：uni-app x 的 H5 与小程序走 uni.loadUasm（异步），App 走 uni.loadUasmSync；
+ * uni-app（vue3）没有 uasm 机制，H5 / 小程序走 wasm-loader.js fallback（内嵌 wasm，异步）。
  *
  * 语义对齐 sm-crypto 0.5.7：非法输入的抛错/空串行为与 JS 版一致；
  * 随机数来自平台 CSPRNG（web 用 window.crypto，App 用系统 CSPRNG，小程序见 mp-weixin/rng-shim.js）。
  */
+
+// #ifndef UNI-APP-X
+import { loadSmxModule } from '../wasm-loader.js'
+// #endif
 
 let modPromise : Promise<void> | null = null
 let mod : any | null = null
@@ -14,9 +19,16 @@ let mod : any | null = null
 function load() : Promise<void> {
 	if (mod != null) return Promise.resolve()
 	if (modPromise == null) {
+		// #ifdef UNI-APP-X
 		modPromise = uni.loadUasm('uni_modules/sm-crypto-x').then((m : any) : void => {
 			mod = m
 		})
+		// #endif
+		// #ifndef UNI-APP-X
+		modPromise = loadSmxModule().then((m : any) : void => {
+			mod = m
+		})
+		// #endif
 	}
 	return modPromise
 }

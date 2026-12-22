@@ -1,8 +1,8 @@
 # sm-crypto-x
 
-国密 **SM2 / SM3 / SM4** 的 uni-app x / uni_modules 封装，对齐 sm-crypto **0.5.9** 的全量字符串 API，并参照 [gmssl-rs](https://github.com/GmSSL/gmssl-rs) 增加 ECDH、计算 Z、PBKDF2-HMAC-SM3 和 SM4-CTR。
+国密 **SM2 / SM3 / SM4** 的 uni-app x / uni-app（vue3）/ uni_modules 封装，对齐 sm-crypto **0.5.9** 的全量字符串 API，并参照 [gmssl-rs](https://github.com/GmSSL/gmssl-rs) 增加 ECDH、计算 Z、PBKDF2-HMAC-SM3 和 SM4-CTR。
 
-一套 Rust 核心经 uasm 输出 H5 / 微信小程序 WebAssembly 与 Android / iOS / HarmonyOS 原生库，各平台导出同一套同名同签名 API。
+一套 Rust 核心经 uasm 输出 H5 / 微信小程序 WebAssembly 与 Android / iOS / HarmonyOS 原生库，各平台导出同一套同名同签名 API。uni-app x 走 `uni.loadUasm` 机制；uni-app（vue3）没有 uasm，H5 / 微信小程序端自动走内嵌 wasm 的 fallback 加载（同一套 Rust 核心与 API）。
 
 > 命名说明：`sm-crypto-x` 取「上游 `sm-crypto` + uni-app x 适配」之意，目录名与 `package.json` 的 `id` 一致。它是本项目维护的 uni_modules 封装，不是上游 `sm-crypto` 的官方 x 版本。
 
@@ -16,7 +16,7 @@
 import { ensureSm2Ready, sm2Encrypt } from '@/uni_modules/sm-crypto-x'
 ```
 
-导入路径只写到插件根目录，不要写成 `@/uni_modules/sm-crypto-x/utssdk/...`。插件要求 HBuilderX / uni-app-x ≥ 5.31，各平台要求见[平台支持](#平台支持)。
+导入路径只写到插件根目录，不要写成 `@/uni_modules/sm-crypto-x/utssdk/...`。uni-app x 要求 HBuilderX / uni-app-x ≥ 5.31；uni-app（vue3）要求 ≥ 3.9（仅 H5 / 微信小程序）。各平台要求见[平台支持](#平台支持)。
 
 ### 2. 等待核心就绪
 
@@ -248,6 +248,16 @@ SM4 的 `padding`、`mode`、`iv`、`output` 选项见上文 [SM4 加解密](#sm
 > 蒸汽模式（`manifest.json` 的 `uni-app-x.vapor`）开关不再影响本插件：`utssdk/app-js` 对两种模式通用。
 > HarmonyOS 仅支持蒸汽模式（uasm 鸿蒙端不支持 VDOM）；ArkTS 运行时需 HBuilderX ≥ 5.31，JSVM 运行时需 ≥ 5.41。
 
+### uni-app（vue3）支持范围
+
+| 宿主 | H5 | 微信小程序 | App | 说明 |
+| --- | --- | --- | --- | --- |
+| uni-app x（≥ 5.31） | ✅ | ✅ | ✅（Android / iOS / HarmonyOS） | 走 `uni.loadUasm`（uasm 机制） |
+| uni-app vue3（≥ 3.9） | ✅ | ✅ | ❌ | 无 uasm 机制，H5 / 小程序走 `utssdk/wasm-loader.js` fallback（内嵌 wasm + `WebAssembly` / `WXWebAssembly`）；App 端请改用纯 JS 的上游 [sm-crypto](https://github.com/JuneAndGreen/sm-crypto) |
+| uni-app vue2 | ❌ | ❌ | ❌ | 未适配（emscripten ESM 胶水不保证 webpack4 兼容） |
+
+两宿主由条件编译（`UNI-APP-X`）自动切换加载路径，互不打包对方代码：uni-app x 产物零 fallback 冗余，uni-app（vue3）产物零 uasm 依赖。
+
 ## 实现与维护
 
 ### 架构
@@ -261,6 +271,7 @@ SM4 的 `padding`、`mode`、`iv`、`output` 选项见上文 [SM4 加解密](#sm
 | Android（蒸汽模式 / 原生引擎） | Node-API 原生库（`uasm/app-android`） | `libUasmSmCryptoX.so`（arm64-v8a / x86_64） |
 | iOS（原生引擎） | Node-API 原生库（`uasm/app-ios`） | `UasmSmCryptoX.xcframework`（真机 + 模拟器） |
 | HarmonyOS（蒸汽模式） | Node-API 原生库（`uasm/app-harmony`） | `libUasmSmCryptoX.so`（arm64-v8a / x86_64，`uni-gyp --runtime=dual` ArkTS / JSVM 双运行时） |
+| uni-app（vue3）H5 / 微信小程序 | 同一份 wasm，内嵌 base64（`utssdk/smx-wasm-b64.js`） | `utssdk/wasm-loader.js` 经 `instantiateWasm` 钩子注入 `WebAssembly` / `WXWebAssembly` 实例化，零静态资源拷贝；仅 `#ifndef UNI-APP-X` 分支编入 |
 
 ### 随机数
 
@@ -270,7 +281,7 @@ SM4 的 `padding`、`mode`、`iv`、`output` 选项见上文 [SM4 加解密](#sm
 
 ### 与 sm-crypto 0.5.9 的兼容性
 
-已与 0.5.9 做全矩阵对拍（691 项，见 `test/diff.mjs`），覆盖加解密两模式、密钥操作、签名验签 `hash × der × userId`、严格 DER、SM3 / HMAC、SM4 各填充 / 模式 / 数组输出、错误语义、0.5.9 加固项与复核回归；**wasm 与 NAPI 两套胶水各跑一遍全绿**（`SMX_TEST_NAPI=1` 切换到宿主 `.node`，由 `native/build-napi-test.sh` 构建）。`test/mp-sim.mjs` 使用真实小程序转换器仿真验证 mp 产物，`test/harmony-sim.mjs` 用真实 app-harmony uasm 转换器校验 HarmonyOS 入口与产物。
+已与 0.5.9 做全矩阵对拍（691 项，见 `test/diff.mjs`），覆盖加解密两模式、密钥操作、签名验签 `hash × der × userId`、严格 DER、SM3 / HMAC、SM4 各填充 / 模式 / 数组输出、错误语义、0.5.9 加固项与复核回归；**wasm、NAPI、uni-app（vue3）fallback 三套加载路径各跑一遍全绿**（`SMX_TEST_NAPI=1` 切换到宿主 `.node`，由 `native/build-napi-test.sh` 构建；`SMX_TEST_FALLBACK=1` 切换到 `utssdk/wasm-loader.js`）。`test/mp-sim.mjs` 使用真实小程序转换器仿真验证 mp 产物，`test/mp-vue3-sim.mjs` 模拟微信 appservice（`WXWebAssembly` + 内嵌 wasm）冒烟 uni-app（vue3）mp 产物，`test/harmony-sim.mjs` 用真实 app-harmony uasm 转换器校验 HarmonyOS 入口与产物。
 
 包含 0.5.9 的四条加固（签名可延展性修复）：
 
@@ -302,21 +313,24 @@ sm-crypto-x/
 │   └── app-ios/                 # iOS xcframework
 ├── utssdk/
 │   ├── interface.uts            # API 类型契约
-│   ├── web/index.uts            # H5 入口（uni.loadUasm）
+│   ├── wasm-loader.js           # uni-app（vue3）fallback 加载器（内嵌 wasm，经 instantiateWasm 注入）
+│   ├── smx-wasm-b64.js          # wasm 的 base64 内嵌（构建生成物，build-wasm.sh 生成）
+│   ├── web/index.uts            # H5 入口（uni-app x: uni.loadUasm；uni-app vue3: wasm-loader）
 │   ├── app-js/index.uts         # Android / iOS 入口（uni.loadUasmSync，蒸汽模式 / 原生引擎共用）
 │   ├── app-harmony/index.uts    # HarmonyOS 入口（uni.loadUasmSync，导出 SmCryptoX uasm 契约）
 │   └── mp-weixin/
-│       ├── index.uts            # 小程序入口（uni.loadUasm）
+│       ├── index.uts            # 小程序入口（uni-app x: uni.loadUasm；uni-app vue3: wasm-loader）
 │       └── rng-shim.js          # wx.getRandomValues 安全随机池
 ├── native/                      # Rust 核心与构建工具链（不随 App 打包）
 │   ├── rust/                    # sm2 / sm3 / sm4 + C ABI
 │   ├── wasm/                    # emscripten 入口 + post-js 胶水
 │   ├── napi/                    # Node-API 胶水
-│   ├── build-wasm.sh            # → uasm/web、uasm/mp-weixin
+│   ├── build-wasm.sh            # → uasm/web、uasm/mp-weixin、utssdk/smx-wasm-b64.js
 │   └── build-native.sh          # → uasm/app-android、uasm/app-ios、uasm/app-harmony
 └── test/
-    ├── diff.mjs                 # 与 sm-crypto 0.5.9 全矩阵对拍
+    ├── diff.mjs                 # 与 sm-crypto 0.5.9 全矩阵对拍（wasm / NAPI / fallback 三后端）
     ├── mp-sim.mjs               # 微信小程序转换仿真
+    ├── mp-vue3-sim.mjs          # uni-app（vue3）mp 产物冒烟（WXWebAssembly + 内嵌 wasm）
     ├── harmony-sim.mjs          # HarmonyOS uasm 转换仿真 + 产物校验
     └── ref/                     # 对拍参考（仅测试用，不进任何构建）
 ```
@@ -330,7 +344,7 @@ npm install                 # 装 @dcloudio/uni-gyp
 ./build-native.sh           # → uasm/app-android（NDK 27）、uasm/app-ios（Xcode，deployment target 15）
 ./build-native.sh harmony   # → uasm/app-harmony（OHOS_NDK_HOME，ArkTS / JSVM 双运行时）
 ./build-napi-test.sh        # 宿主 .node（NAPI 胶水测试件）
-npm test                    # 对拍 ×2（wasm + NAPI 各 691 例）+ 小程序转换仿真 + harmony 仿真
+npm test                    # 对拍 ×3（wasm + NAPI + fallback 各 691 例）+ 小程序转换仿真 + harmony 仿真
 ```
 
 构建 HarmonyOS 需要 HarmonyOS / OpenHarmony NDK（`OHOS_NDK_HOME`，需含 `ark_runtime/jsvm.h` 与 `libjsvm`）及 Rust 目标 `aarch64-unknown-linux-ohos` / `x86_64-unknown-linux-ohos`（脚本会自动 `rustup target add`）。
