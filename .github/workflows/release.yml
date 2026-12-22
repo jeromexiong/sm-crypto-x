@@ -1,0 +1,81 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要补发的 tag（如 v0.3.0）'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Resolve version
+        id: meta
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          case "$TAG" in
+            v*) VERSION="${TAG#v}" ;;
+            *)
+              echo "::error::tag 必须以 v 开头，实际为 $TAG"
+              exit 1
+              ;;
+          esac
+          PKG_VERSION="$(node -p "require('./package.json').version")"
+          if [ "$VERSION" != "$PKG_VERSION" ]; then
+            echo "::error::tag 版本 $VERSION 与 package.json 的 $PKG_VERSION 不一致"
+            exit 1
+          fi
+          {
+            echo "tag=$TAG"
+            echo "version=$VERSION"
+          } >> "$GITHUB_OUTPUT"
+          case "$TAG" in
+            *-*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;;
+            *)   echo "prerelease=false" >> "$GITHUB_OUTPUT" ;;
+          esac
+
+      - name: Extract changelog
+        run: |
+          awk -v ver="${{ steps.meta.outputs.version }}" '
+            /^##[[:space:]]/ {
+              if (found) exit
+              hdr = $0
+              sub(/^##[[:space:]]+/, "", hdr)
+              sub(/[^0-9A-Za-z._-].*$/, "", hdr)
+              if (hdr == ver) found = 1
+              next
+            }
+            found { print }
+          ' changelog.md > release-notes.md
+          if [ ! -s release-notes.md ]; then
+            echo "::error::changelog.md 中未找到版本 ${{ steps.meta.outputs.version }} 的条目"
+            exit 1
+          fi
+
+      - name: Package plugin
+        run: |
+          zip -r "sm-crypto-x@${{ steps.meta.outputs.version }}.zip" \
+            package.json README.md LICENSE changelog.md utssdk uasm
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: ${{ steps.meta.outputs.tag }}
+          body_path: release-notes.md
+          prerelease: ${{ steps.meta.outputs.prerelease }}
+          files: sm-crypto-x@*.zip
