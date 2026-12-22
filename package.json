@@ -1,17 +1,14 @@
 {
   "id": "sm-crypto-x",
-  "displayName": "sm-crypto-x 国密 SM2/SM3/SM4 加密封装",
+  "displayName": "sm-crypto-x 国密 SM2 SM3 SM4 加密封装",
   "version": "0.2.0",
-  "description": "sm-crypto 0.5.9 全量语义 + gmssl 风格增强（ECDH/PBKDF2/Z/CTR）；单一 Rust 核心经 uasm 输出 H5/微信小程序 WebAssembly 与 Android/iOS/HarmonyOS 原生库",
+  "description": "sm-crypto 语义对齐 + ECDH/PBKDF2/CTR 增强；Rust 核心经 uasm 输出 H5、小程序 WebAssembly 与 Android/iOS/鸿蒙原生库",
   "keywords": [
     "sm2",
     "sm3",
     "sm4",
-    "sm-crypto",
     "国密",
-    "加密",
-    "uasm",
-    "wasm"
+    "加密"
   ],
   "type": "module",
   "engines": {

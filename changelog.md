@@ -1,4 +1,4 @@
-## 0.2.0（2026-12-22）
+## 0.2.0 (2026-12-22)
 **架构重构**：4 套实现（H5 JS vendor / Android Kotlin / iOS Swift+BigInt / 小程序 JS vendor）→ 单一 Rust 核心 + uasm 全平台输出，显著降低维护面。
 
 - 核心：`native/rust`（sm2/sm3/sm4 + C ABI），语义对齐 sm-crypto 0.5.9，691 项全矩阵对拍通过（`test/diff.mjs`，wasm 与 NAPI 两套胶水各跑一遍）。
@@ -13,7 +13,6 @@
 - 复核加固（code-review 发现）：多字节公钥不再触发切片 panic（`panic=abort` 会杀进程）；含 NUL 的明文/消息全保真往返（边界改 UTF-8 hex 编码）；App 侧抛 `Error` 与 web/小程序同型；`hash`/`der`/pbkdf2/cipherMode 省略值在各胶水一致（true/false/10000+32/1）；App 加载失败以 Promise 拒绝暴露（登录 loading 不再卡死）；错误槽改线程局部。
 - 对齐上游 0.5.9 加固（0.5.7 → 0.5.9）：非 der 签名要求恰好 128 位纯 hex、der 签名纯 hex 校验、公钥含非 hex 判非法、doDecrypt 校验密文格式与长度（防签名可延展性）。
 - 引擎要求：`engines.HBuilderX` ≥ 5.31、`uni-app-x` ≥ 5.31（uasm 最低 5.31）。`HBuilderX` 是 DCloud uni_modules 清单的固定键名（语义＝HBuilderX/cli 最低兼容版本），HBuilderV 5.39 沿用同一 schema，无需改键；本插件已用 HBuilderV 5.39 验证。
-
 ## 0.1.0（2026-10-24）
 首个未发布版本（插件版本统一 0.1.0），对齐 sm-crypto 0.5.7 全量字符串 API。
 
