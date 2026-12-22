@@ -6,3 +6,5 @@ native/rust-out/
 native/node_modules/
 native/package-lock.json
 .DS_Store
+# 宿主 NAPI 测试件（build-napi-test.sh 可再生）
+test/smx_napi_test.node

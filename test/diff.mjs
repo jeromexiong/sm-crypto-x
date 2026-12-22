@@ -2,19 +2,30 @@
 // 运行：node test/diff.mjs   （需要先 native/build-wasm.sh 生成 uasm 产物）
 import fs from 'node:fs'
 import path from 'node:path'
+import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import ref from './ref/sm-crypto-0.5.9.esm.js'
-import Module from '../uasm/web/sm-crypto-x.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const wasmBytes = fs.readFileSync(path.join(here, '..', 'uasm', 'web', 'sm-crypto-x.wasm'))
-const smx = await Module({
-  locateFile: (f) => path.join(here, '..', 'uasm', 'web', f),
-  instantiateWasm: (imports, ok) => {
-    WebAssembly.instantiate(wasmBytes, imports).then((r) => ok(r.instance, r.module))
-    return {}
-  },
-})
+// SMX_TEST_NAPI=1 时打 NAPI 胶水（宿主 .node，用 native/build-napi-test.sh 构建），
+// 否则打 wasm 胶水（web/mp 共用）。同一套用例必须两套胶水全绿。
+let smx
+if (process.env.SMX_TEST_NAPI === '1') {
+  const require = createRequire(import.meta.url)
+  smx = require(path.join(here, 'smx_napi_test.node'))
+  console.log('[diff] 被测：NAPI 胶水（宿主 .node）')
+} else {
+  const Module = (await import('../uasm/web/sm-crypto-x.js')).default
+  const wasmBytes = fs.readFileSync(path.join(here, '..', 'uasm', 'web', 'sm-crypto-x.wasm'))
+  smx = await Module({
+    locateFile: (f) => path.join(here, '..', 'uasm', 'web', f),
+    instantiateWasm: (imports, ok) => {
+      WebAssembly.instantiate(wasmBytes, imports).then((r) => ok(r.instance, r.module))
+      return {}
+    },
+  })
+  console.log('[diff] 被测：wasm 胶水（uasm/web）')
+}
 
 let pass = 0
 let fail = 0
@@ -447,6 +458,45 @@ throws('pbkdf2 empty salt', () => smx.sm3Pbkdf2('p', '', 1, 32), 'salt is invali
   eq('0.5.9 decrypt uppercase ok', smx.sm2Decrypt(ct.toUpperCase(), K1.priv, 1), 'hi')
   // 奇长但内容合法的密文（尾部补 0）不许解出明文
   eq('0.5.9 decrypt odd valid body', smx.sm2Decrypt(ct.slice(0, 192) + ct.slice(192) + '0', K1.priv, 1), ref.sm2.doDecrypt(ct.slice(0, 192) + ct.slice(192) + '0', K1.priv, 1))
+}
+
+/* ================= 9. 复核修复回归（多字节/ NUL / 错误类型 / 默认值） ================= */
+{
+  // 多字节字符不得 panic（曾会按字节切片崩溃）
+  const mbPub = '04' + 'a'.repeat(63) + '中' + 'b'.repeat(62)
+  eq('multibyte verifyPublicKey', smx.sm2VerifyPublicKey(mbPub), ref.sm2.verifyPublicKey(mbPub))
+  eq('multibyte compare', smx.sm2ComparePublicKey(mbPub, K1.pub), false)
+  // 长度恰为 128（JS 字符数）的多字节"公钥"：0.5.9 走 getHash 的 128 分支按垃圾解析（不抛错），
+  // 本实现严格判非法抛 Invalid public key（readme「故意差异」：垃圾输入一律报错，不再宽松解析）
+  throws('multibyte computeZ', () => smx.sm2ComputeZ(mbPub, 'x'), 'Invalid public key')
+  eq('multibyte verify sig', smx.sm2VerifySignature('hi', '00', mbPub, true, false, null), false)
+  throws('multibyte encrypt', () => smx.sm2Encrypt('hi', mbPub, 1), 'Invalid public key')
+  throws('ref multibyte encrypt', () => ref.sm2.doEncrypt('hi', mbPub, 1), 'Invalid public key')
+  const mbSig = '中'.repeat(64)
+  eq('multibyte sig', smx.sm2VerifySignature('hi', mbSig, K1.pub, true, false, null), ref.sm2.doVerifySignature('hi', mbSig, K1.pub, {}))
+  // 含 NUL 明文往返（边界 hex 编码，不截断）
+  const nulCt = ref.sm2.doEncrypt([0x41, 0x00, 0x42], K1.pub, 1)
+  eq('nul plaintext decrypt', smx.sm2Decrypt(nulCt, K1.priv, 1), 'A\u0000B')
+  const nulRound = smx.sm2Encrypt('A\u0000B', K1.pub, 1)
+  eq('nul plaintext roundtrip', smx.sm2Decrypt(nulRound, K1.priv, 1), 'A\u0000B')
+  eq('nul plaintext sm3', smx.sm3('A\u0000B', null), ref.sm3([0x41, 0x00, 0x42]))
+  eq('nul plaintext sm4', smx.sm4Decrypt(smx.sm4Encrypt('A\u0000B', SM4_KEY, 'pkcs#7', undefined, undefined, undefined), SM4_KEY, 'pkcs#7', undefined, undefined, undefined), 'A\u0000B')
+  // 抛错必须是 Error 且带 message（wasm 胶水与 NAPI 胶水同型）
+  let errObj = null
+  try { smx.sm2Encrypt('x', 'zz', 1) } catch (e) { errObj = e }
+  eq('error instanceof Error', errObj instanceof Error, true)
+  eq('error message', errObj.message, 'Invalid public key')
+  // 默认值：hash 省略 = true（Z 杂凑签名），der 省略 = false
+  const sigDefault = smx.sm2Sign('hi', K1.priv)
+  eq('sign default hash=true verify', smx.sm2VerifySignature('hi', sigDefault, K1.pub, true, false, null), true)
+  eq('sign default hash ref verify', ref.sm2.doVerifySignature('hi', sigDefault, K1.pub, {}), true)
+  eq('sign default len', sigDefault.length, 128)
+  // pbkdf2 省略迭代/长度 = 10000/32
+  eq('pbkdf2 defaults', smx.sm3Pbkdf2('password', '73616c74'), smx.sm3Pbkdf2('password', '73616c74', 10000, 32))
+  // cipherMode 省略 = 1（C1C3C2）
+  const ctDefault = smx.sm2Encrypt('hi', K1.pub)
+  eq('cipherMode default=1', smx.sm2Decrypt(ctDefault, K1.priv, 1), 'hi')
+  eq('cipherMode default mismatch', smx.sm2Decrypt(ctDefault, K1.priv, 0), '')
 }
 
 console.log(`\n==== diff result: pass=${pass} fail=${fail} ====`)

@@ -8,22 +8,21 @@ mod sm4ops;
 
 use core::ffi::{c_char, CStr};
 use core::ptr;
+use std::cell::RefCell;
 use std::ffi::CString;
-use std::sync::{Mutex, OnceLock};
 
-/* ---------------- error state ---------------- */
+/* ---------------- error state（线程局部：Node-API 多环境/多线程下互不干扰） ---------------- */
 
-static LAST_ERROR: OnceLock<Mutex<Option<CString>>> = OnceLock::new();
+thread_local! {
+    static LAST_ERROR: RefCell<Option<CString>> = const { RefCell::new(None) };
+}
 
 fn set_error(msg: &str) {
-    let cell = LAST_ERROR.get_or_init(|| Mutex::new(None));
-    *cell.lock().unwrap() = CString::new(msg).ok();
+    LAST_ERROR.with(|c| *c.borrow_mut() = CString::new(msg).ok());
 }
 
 fn clear_error() {
-    if let Some(cell) = LAST_ERROR.get() {
-        *cell.lock().unwrap() = None;
-    }
+    LAST_ERROR.with(|c| *c.borrow_mut() = None);
 }
 
 fn into_c(s: String) -> *mut c_char {
@@ -35,7 +34,7 @@ fn into_c(s: String) -> *mut c_char {
 
 fn ok(s: String) -> *mut c_char {
     clear_error();
-    into_c(s)
+    into_c(hexutf::hex_encode(s.as_bytes()))
 }
 
 fn fail(msg: &str) -> *mut c_char {
@@ -43,11 +42,15 @@ fn fail(msg: &str) -> *mut c_char {
     ptr::null_mut()
 }
 
+/// 边界编码：所有字符串参数都是「UTF-8 字节的 hex」，天然不含 NUL，
+/// 含 NUL 的消息/明文可完整往返（避开 C 字符串截断与 CString 内部 NUL 问题）。
 fn arg(p: *const c_char) -> Option<String> {
     if p.is_null() {
         return None;
     }
-    unsafe { CStr::from_ptr(p) }.to_str().ok().map(|s| s.to_owned())
+    let raw = unsafe { CStr::from_ptr(p) }.to_str().ok()?;
+    let bytes = hexutf::hex_decode(raw)?;
+    String::from_utf8(bytes).ok()
 }
 
 fn arg_or(p: *const c_char, default: &str) -> String {
@@ -69,13 +72,10 @@ pub extern "C" fn smx_free(ptr: *mut c_char) {
 
 #[no_mangle]
 pub extern "C" fn smx_last_error() -> *const c_char {
-    match LAST_ERROR.get() {
-        Some(cell) => match &*cell.lock().unwrap() {
-            Some(s) => s.as_ptr(),
-            None => ptr::null(),
-        },
+    LAST_ERROR.with(|c| match &*c.borrow() {
+        Some(s) => s.as_ptr(),
         None => ptr::null(),
-    }
+    })
 }
 
 #[no_mangle]

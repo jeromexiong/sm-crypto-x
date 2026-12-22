@@ -18,7 +18,12 @@ function getMod() : any {
 
 /** 与其他平台入口保持一致的就绪接口（App 端同步加载，立即就绪） */
 export function ensureSm2Ready() : Promise<void> {
-	getMod()
+	try {
+		getMod()
+	} catch (e) {
+		// 加载失败必须以 Promise 拒绝暴露，与 web/小程序一致（否则同步异常会绕过调用方 catch）
+		return Promise.reject(e as Error)
+	}
 	return Promise.resolve()
 }
 

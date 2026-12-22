@@ -47,16 +47,17 @@ sm4 选项：`{ padding?: "pkcs#5"|"pkcs#7"|其他(不填充), mode?: "cbc", iv?
 
 - **抛错**（程序性错误）：`sm2Encrypt` 非法公钥 → `Invalid public key`；sm4 密钥/IV/填充非法 → `key is invalid` / `iv is invalid` / `padding is invalid`；解密结果不是合法 UTF-8 → `Malformed UTF-8 data`。
 - **空串 / false**（业务失败）：`sm2Decrypt` 解密失败（错私钥、密文被改、模式不符）→ `''`；验签失败 → `false`。
-- 已与 0.5.9 做全矩阵对拍（672 项：加解密两模式、密钥操作、签名验签 hash×der×userId、严格 DER、SM3/HMAC、SM4 各填充/模式/数组输出、错误语义、0.5.9 加固项），见 `test/diff.mjs`。
+- 已与 0.5.9 做全矩阵对拍（691 项：加解密两模式、密钥操作、签名验签 hash×der×userId、严格 DER、SM3/HMAC、SM4 各填充/模式/数组输出、错误语义、0.5.9 加固项、复核回归），**wasm 与 NAPI 两套胶水各跑一遍全绿**，见 `test/diff.mjs`（`SMX_TEST_NAPI=1` 切换）。
 - 含 0.5.9 的四条加固（签名可延展性修复）：
   - 非 der 签名必须是**恰好 128 位**纯 hex 的 `r||s`（s 前补 `00`、掺非 hex 字符一律验签失败）；
   - der 签名必须是纯 hex（空格/`+` 等不再被 jsbn 静默跳过）；
   - 公钥含非 hex 字符一律判非法（含压缩公钥）；
   - `sm2Decrypt` 入口校验密文是纯 hex 且长度 ≥ 192，其余返回 `''`。
 - 已知的**故意差异**（均为垃圾输入；0.5.9 也未改这些点，属 jsbn 解析怪癖）：
-  - 非十六进制私钥：jsbn 会把字母按 36 进制解析出「随机」结果，本实现直接报 `Invalid private key`；
+  - 非十六进制私钥/公钥：jsbn 会把字母按 36 进制解析出「随机」结果，本实现直接报 `Invalid private key` / `Invalid public key`（含多字节字符，绝不 panic）；
   - `sm4` 的 `padding: null`：jsbn 版视为不填充，本实现与「省略」一致按 `pkcs#7`（写 `padding: "none"` 可显式不填充）；
   - `compressPublicKeyHex` 对非十六进制 y 的 jsbn 奇偶怪癖已保留（对拍覆盖）。
+- 边界保真：出入核心的字符串按「UTF-8 字节 hex」过界，**含 NUL（`\0`）的消息/明文可完整往返**，不截断。
 
 ## 随机数
 
@@ -97,12 +98,17 @@ sm-crypto-x/
 
 ### 重新构建（维护者）
 
+工具链用 **HBuilderV 5.39** 验证（`/Applications/HBuilderV.app`；小程序转换仿真自动从 `~/.hbuilderv/extensions/dcloud.hbuilderx-uniapp-sdk-*` 取真实转换器）。
+`package.json` 的 `engines.HBuilderX` 是 DCloud uni_modules 清单的**固定键名**（语义＝HBuilderX/cli 最低兼容版本），
+HBuilderV 沿用同一 schema（官方随 HBuilderV 发布的示例插件同样写 `engines.HBuilderX`），不需要为 HBuilderV 改键。
+
 ```bash
 cd uni_modules/sm-crypto-x/native
 npm install                 # 装 @dcloudio/uni-gyp
 ./build-wasm.sh             # web + mp 产物（emscripten 3.x / rustup wasm32-unknown-emscripten）
 ./build-native.sh           # Android .so（NDK 27）+ iOS xcframework（Xcode，deployment target 15）
-npm test                    # node ../test/diff.mjs && node ../test/mp-sim.mjs
+./build-napi-test.sh        # 宿主 .node（NAPI 胶水测试件）
+npm test                    # 对拍 ×2（wasm 胶水 + NAPI 胶水各 691 例）+ 小程序转换仿真 15 例
 ```
 
 Web 胶水**不需要** `emcc -sWASM_BIGINT=0`：实现刻意避开 embind，胶水不含 BigInt 字面量（`0n`），

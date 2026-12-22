@@ -9,8 +9,9 @@
 - 小程序 RNG：`rng-shim.js` 改为 8KB 安全随机池 + 后台补池（原 32 字节一次性种子），耗尽抛 `SM2_RNG_EXHAUSTED`，仍不回退 `Math.random`。
 - 统一失败语义与 0.5.9 一致：程序性错误抛错、业务失败返回 `''`/`false`（旧 Kotlin/Swift 有的抛错有的返回空串，现各端一致）。
 - 移除：`utssdk/sm-crypto.esm.js`、`sm-crypto.mp.js`（90KB×2 JS vendor）、`app-android/Sm2Native.kt`、`app-ios/Sm2Native.swift` + 22 文件 BigInt；对拍参考换为 0.5.9（`test/ref/`，仅测试用）。
+- 复核加固（code-review 发现）：多字节公钥不再触发切片 panic（`panic=abort` 会杀进程）；含 NUL 的明文/消息全保真往返（边界改 UTF-8 hex 编码）；App 侧抛 `Error` 与 web/小程序同型；`hash`/`der`/pbkdf2/cipherMode 省略值在各胶水一致（true/false/10000+32/1）；App 加载失败以 Promise 拒绝暴露（登录 loading 不再卡死）；错误槽改线程局部。
 - 对齐上游 0.5.9 加固（0.5.7 → 0.5.9）：非 der 签名要求恰好 128 位纯 hex、der 签名纯 hex 校验、公钥含非 hex 判非法、doDecrypt 校验密文格式与长度（防签名可延展性）。
-- 引擎要求：HBuilderX / uni-app-x ≥ 5.31（uasm）。
+- 引擎要求：`engines.HBuilderX` ≥ 5.31、`uni-app-x` ≥ 5.31（uasm 最低 5.31）。`HBuilderX` 是 DCloud uni_modules 清单的固定键名（语义＝HBuilderX/cli 最低兼容版本），HBuilderV 5.39 沿用同一 schema，无需改键；本插件已用 HBuilderV 5.39 验证。
 
 ## 0.1.0（2026-10-24）
 首个未发布版本（插件版本统一 0.1.0），对齐 sm-crypto 0.5.7 全量字符串 API。

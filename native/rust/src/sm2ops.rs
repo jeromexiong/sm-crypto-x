@@ -150,7 +150,8 @@ fn point_to_pub_hex(p: &AffinePoint) -> String {
 /// Coordinates are interpreted mod p like jsbn's field arithmetic.
 fn decode_point(hex: &str) -> Option<Option<AffinePoint>> {
     let b = hex.as_bytes();
-    if b.len() < 2 || b.len() % 2 != 0 {
+    // 必须是纯 ASCII hex 才能按字节偏移切片（多字节字符会让切片 panic → panic=abort 直接杀进程）
+    if !hex.is_ascii() || b.len() < 2 || b.len() % 2 != 0 {
         return None;
     }
     let prefix = crate::hexutf::parse_hex_u32_pair(&hex[0..2])?;

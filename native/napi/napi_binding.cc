@@ -1,4 +1,7 @@
 // uasm App 平台 Node-API 胶水层：与 web/mp 的 wasm post-js 暴露同名同签名 API
+//
+// 边界编码：出入 C 层的字符串一律「UTF-8 字节的 hex」（见 rust/src/lib.rs），
+// 含 NUL 的消息/明文可完整往返；JS 字符串与字节互转按显式长度，不截断。
 #include <node_api.h>
 #include <cstdlib>
 #include <cstring>
@@ -8,6 +11,36 @@
 
 namespace {
 
+std::string hex_encode(const std::string &raw) {
+  static const char *kHex = "0123456789abcdef";
+  std::string out;
+  out.reserve(raw.size() * 2);
+  for (unsigned char c : raw) {
+    out.push_back(kHex[c >> 4]);
+    out.push_back(kHex[c & 0x0f]);
+  }
+  return out;
+}
+
+int hex_val(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return -1;
+}
+
+std::string hex_decode(const std::string &h) {
+  std::string out;
+  out.reserve(h.size() / 2);
+  for (size_t i = 0; i + 1 < h.size(); i += 2) {
+    int hi = hex_val(h[i]), lo = hex_val(h[i + 1]);
+    if (hi < 0 || lo < 0) return std::string();
+    out.push_back(static_cast<char>((hi << 4) | lo));
+  }
+  return out;
+}
+
+// 读取 JS 字符串原文（UTF-8 字节）；hex 编码只发生在送入 C 之前（req_cstr/opt_cstr）
 std::string read_string(napi_env env, napi_value value) {
   napi_valuetype t;
   napi_typeof(env, value, &t);
@@ -29,8 +62,12 @@ bool is_nullish(napi_env env, napi_value value) {
 
 const char *opt_cstr(napi_env env, napi_value value, std::string &store) {
   if (is_nullish(env, value)) return nullptr;
-  store = read_string(env, value);
+  store = hex_encode(read_string(env, value));
   return store.c_str();
+}
+
+std::string req_cstr(napi_env env, napi_value value) {
+  return hex_encode(read_string(env, value));
 }
 
 double read_number(napi_env env, napi_value value, double fallback) {
@@ -57,9 +94,10 @@ bool read_bool(napi_env env, napi_value value, bool fallback) {
   return fallback;
 }
 
-napi_value make_string(napi_env env, const std::string &value) {
+napi_value make_string(napi_env env, const std::string &bytes) {
   napi_value out;
-  napi_create_string_utf8(env, value.data(), value.size(), &out);
+  // 显式长度：含 NUL 的明文不被截断
+  napi_create_string_utf8(env, bytes.data(), bytes.size(), &out);
   return out;
 }
 
@@ -69,23 +107,28 @@ napi_value make_bool(napi_env env, bool value) {
   return out;
 }
 
+void throw_error(napi_env env, const char *msg) {
+  napi_value msg_value, err;
+  napi_create_string_utf8(env, msg, NAPI_AUTO_LENGTH, &msg_value);
+  napi_create_error(env, nullptr, msg_value, &err);
+  napi_throw(env, err);
+}
+
 napi_value take_string(napi_env env, char *raw) {
   if (!raw) {
-    napi_value err;
     const char *msg = smx_last_error();
-    napi_create_string_utf8(env, msg ? msg : "sm-crypto error", NAPI_AUTO_LENGTH, &err);
-    napi_throw(env, err);
+    throw_error(env, msg ? msg : "sm-crypto error");
     return nullptr;
   }
-  napi_value out = make_string(env, std::string(raw));
+  std::string bytes = hex_decode(std::string(raw));
   smx_free(raw);
-  return out;
+  return make_string(env, bytes);
 }
 
 // C 侧 CSV（output='array'）→ JS number[]
 napi_value take_string_or_array(napi_env env, char *raw, bool as_array) {
   if (!raw) return take_string(env, raw);
-  std::string csv(raw);
+  std::string csv = hex_decode(std::string(raw));
   smx_free(raw);
   if (!as_array) return make_string(env, csv);
   napi_value arr;
@@ -128,37 +171,37 @@ napi_value Sm2GenerateKeyPair(napi_env env, napi_callback_info) {
 napi_value Sm2GetPublicKeyFromPrivateKey(napi_env env, napi_callback_info info) {
   napi_value args[1];
   size_t argc = argc_of(env, info, args, 1);
-  std::string priv = read_string(env, arg_at(env, args, argc, 0));
+  std::string priv = req_cstr(env, arg_at(env, args, argc, 0));
   return take_string(env, smx_sm2_pub_from_priv(priv.c_str()));
 }
 
 napi_value Sm2CompressPublicKey(napi_env env, napi_callback_info info) {
   napi_value args[1];
   size_t argc = argc_of(env, info, args, 1);
-  std::string pub = read_string(env, arg_at(env, args, argc, 0));
+  std::string pub = req_cstr(env, arg_at(env, args, argc, 0));
   return take_string(env, smx_sm2_compress(pub.c_str()));
 }
 
 napi_value Sm2ComparePublicKey(napi_env env, napi_callback_info info) {
   napi_value args[2];
   size_t argc = argc_of(env, info, args, 2);
-  std::string a = read_string(env, arg_at(env, args, argc, 0));
-  std::string b = read_string(env, arg_at(env, args, argc, 1));
+  std::string a = req_cstr(env, arg_at(env, args, argc, 0));
+  std::string b = req_cstr(env, arg_at(env, args, argc, 1));
   return make_bool(env, smx_sm2_compare(a.c_str(), b.c_str()) == 1);
 }
 
 napi_value Sm2VerifyPublicKey(napi_env env, napi_callback_info info) {
   napi_value args[1];
   size_t argc = argc_of(env, info, args, 1);
-  std::string pub = read_string(env, arg_at(env, args, argc, 0));
+  std::string pub = req_cstr(env, arg_at(env, args, argc, 0));
   return make_bool(env, smx_sm2_verify_pub(pub.c_str()) == 1);
 }
 
 napi_value Sm2Encrypt(napi_env env, napi_callback_info info) {
   napi_value args[3];
   size_t argc = argc_of(env, info, args, 3);
-  std::string msg = read_string(env, arg_at(env, args, argc, 0));
-  std::string pub = read_string(env, arg_at(env, args, argc, 1));
+  std::string msg = req_cstr(env, arg_at(env, args, argc, 0));
+  std::string pub = req_cstr(env, arg_at(env, args, argc, 1));
   unsigned int mode = (unsigned int)read_number(env, arg_at(env, args, argc, 2), 1);
   return take_string(env, smx_sm2_encrypt(msg.c_str(), pub.c_str(), mode));
 }
@@ -166,8 +209,8 @@ napi_value Sm2Encrypt(napi_env env, napi_callback_info info) {
 napi_value Sm2Decrypt(napi_env env, napi_callback_info info) {
   napi_value args[3];
   size_t argc = argc_of(env, info, args, 3);
-  std::string ct = read_string(env, arg_at(env, args, argc, 0));
-  std::string priv = read_string(env, arg_at(env, args, argc, 1));
+  std::string ct = req_cstr(env, arg_at(env, args, argc, 0));
+  std::string priv = req_cstr(env, arg_at(env, args, argc, 1));
   unsigned int mode = (unsigned int)read_number(env, arg_at(env, args, argc, 2), 1);
   return take_string(env, smx_sm2_decrypt(ct.c_str(), priv.c_str(), mode));
 }
@@ -175,8 +218,8 @@ napi_value Sm2Decrypt(napi_env env, napi_callback_info info) {
 napi_value Sm2Sign(napi_env env, napi_callback_info info) {
   napi_value args[6];
   size_t argc = argc_of(env, info, args, 6);
-  std::string msg = read_string(env, arg_at(env, args, argc, 0));
-  std::string priv = read_string(env, arg_at(env, args, argc, 1));
+  std::string msg = req_cstr(env, arg_at(env, args, argc, 0));
+  std::string priv = req_cstr(env, arg_at(env, args, argc, 1));
   int hash = read_bool(env, arg_at(env, args, argc, 2), true) ? 1 : 0;
   int der = read_bool(env, arg_at(env, args, argc, 3), false) ? 1 : 0;
   std::string user_id;
@@ -189,9 +232,9 @@ napi_value Sm2Sign(napi_env env, napi_callback_info info) {
 napi_value Sm2VerifySignature(napi_env env, napi_callback_info info) {
   napi_value args[6];
   size_t argc = argc_of(env, info, args, 6);
-  std::string msg = read_string(env, arg_at(env, args, argc, 0));
-  std::string sig = read_string(env, arg_at(env, args, argc, 1));
-  std::string pub = read_string(env, arg_at(env, args, argc, 2));
+  std::string msg = req_cstr(env, arg_at(env, args, argc, 0));
+  std::string sig = req_cstr(env, arg_at(env, args, argc, 1));
+  std::string pub = req_cstr(env, arg_at(env, args, argc, 2));
   int hash = read_bool(env, arg_at(env, args, argc, 3), true) ? 1 : 0;
   int der = read_bool(env, arg_at(env, args, argc, 4), false) ? 1 : 0;
   std::string user_id;
@@ -206,15 +249,15 @@ napi_value Sm2GetPoint(napi_env env, napi_callback_info) {
 napi_value Sm2Ecdh(napi_env env, napi_callback_info info) {
   napi_value args[2];
   size_t argc = argc_of(env, info, args, 2);
-  std::string priv = read_string(env, arg_at(env, args, argc, 0));
-  std::string peer = read_string(env, arg_at(env, args, argc, 1));
+  std::string priv = req_cstr(env, arg_at(env, args, argc, 0));
+  std::string peer = req_cstr(env, arg_at(env, args, argc, 1));
   return take_string(env, smx_sm2_ecdh(priv.c_str(), peer.c_str()));
 }
 
 napi_value Sm2ComputeZ(napi_env env, napi_callback_info info) {
   napi_value args[2];
   size_t argc = argc_of(env, info, args, 2);
-  std::string pub = read_string(env, arg_at(env, args, argc, 0));
+  std::string pub = req_cstr(env, arg_at(env, args, argc, 0));
   std::string user_id;
   const char *user_c = opt_cstr(env, arg_at(env, args, argc, 1), user_id);
   return take_string(env, smx_sm2_compute_z(pub.c_str(), user_c));
@@ -225,7 +268,7 @@ napi_value Sm2ComputeZ(napi_env env, napi_callback_info info) {
 napi_value Sm3(napi_env env, napi_callback_info info) {
   napi_value args[2];
   size_t argc = argc_of(env, info, args, 2);
-  std::string msg = read_string(env, arg_at(env, args, argc, 0));
+  std::string msg = req_cstr(env, arg_at(env, args, argc, 0));
   std::string key;
   const char *key_c = opt_cstr(env, arg_at(env, args, argc, 1), key);
   return take_string(env, smx_sm3(msg.c_str(), key_c));
@@ -234,9 +277,9 @@ napi_value Sm3(napi_env env, napi_callback_info info) {
 napi_value Sm3Pbkdf2(napi_env env, napi_callback_info info) {
   napi_value args[4];
   size_t argc = argc_of(env, info, args, 4);
-  std::string password = read_string(env, arg_at(env, args, argc, 0));
-  std::string salt = read_string(env, arg_at(env, args, argc, 1));
-  unsigned int iterations = (unsigned int)read_number(env, arg_at(env, args, argc, 2), 1);
+  std::string password = req_cstr(env, arg_at(env, args, argc, 0));
+  std::string salt = req_cstr(env, arg_at(env, args, argc, 1));
+  unsigned int iterations = (unsigned int)read_number(env, arg_at(env, args, argc, 2), 10000);
   unsigned int out_len = (unsigned int)read_number(env, arg_at(env, args, argc, 3), 32);
   return take_string(env, smx_sm3_pbkdf2(password.c_str(), salt.c_str(), iterations, out_len));
 }
@@ -251,8 +294,8 @@ bool wants_array(napi_env env, napi_value value) {
 napi_value Sm4Encrypt(napi_env env, napi_callback_info info) {
   napi_value args[6];
   size_t argc = argc_of(env, info, args, 6);
-  std::string msg = read_string(env, arg_at(env, args, argc, 0));
-  std::string key = read_string(env, arg_at(env, args, argc, 1));
+  std::string msg = req_cstr(env, arg_at(env, args, argc, 0));
+  std::string key = req_cstr(env, arg_at(env, args, argc, 1));
   std::string padding, mode, iv, output;
   const char *padding_c = opt_cstr(env, arg_at(env, args, argc, 2), padding);
   const char *mode_c = opt_cstr(env, arg_at(env, args, argc, 3), mode);
@@ -265,8 +308,8 @@ napi_value Sm4Encrypt(napi_env env, napi_callback_info info) {
 napi_value Sm4Decrypt(napi_env env, napi_callback_info info) {
   napi_value args[6];
   size_t argc = argc_of(env, info, args, 6);
-  std::string ct = read_string(env, arg_at(env, args, argc, 0));
-  std::string key = read_string(env, arg_at(env, args, argc, 1));
+  std::string ct = req_cstr(env, arg_at(env, args, argc, 0));
+  std::string key = req_cstr(env, arg_at(env, args, argc, 1));
   std::string padding, mode, iv, output;
   const char *padding_c = opt_cstr(env, arg_at(env, args, argc, 2), padding);
   const char *mode_c = opt_cstr(env, arg_at(env, args, argc, 3), mode);
@@ -279,9 +322,9 @@ napi_value Sm4Decrypt(napi_env env, napi_callback_info info) {
 napi_value Sm4Ctr(napi_env env, napi_callback_info info) {
   napi_value args[3];
   size_t argc = argc_of(env, info, args, 3);
-  std::string data = read_string(env, arg_at(env, args, argc, 0));
-  std::string key = read_string(env, arg_at(env, args, argc, 1));
-  std::string iv = read_string(env, arg_at(env, args, argc, 2));
+  std::string data = req_cstr(env, arg_at(env, args, argc, 0));
+  std::string key = req_cstr(env, arg_at(env, args, argc, 1));
+  std::string iv = req_cstr(env, arg_at(env, args, argc, 2));
   return take_string(env, smx_sm4_ctr(data.c_str(), key.c_str(), iv.c_str()));
 }
 
