@@ -3,7 +3,7 @@
  *
  * 实现：单一 Rust 核心（native/rust）经 uasm 输出全平台：
  *   - H5 / 微信小程序：WebAssembly（uasm/web、uasm/mp-weixin）
- *   - App（蒸汽模式 / 原生引擎）：Node-API 原生库（uasm/app-android、uasm/app-ios）
+ *   - App（蒸汽模式 / 原生引擎）：Node-API 原生库（uasm/app-android、uasm/app-ios、uasm/app-harmony）
  *
  * 本文件仅做签名声明，入口文件不 import 它（H5 的 Vite 会把类型导入解析成
  * `../interface` 并 500）。入口实现与本文件签名保持一致。
@@ -16,13 +16,17 @@
  *   - 各端统一调用前可 `await ensureSm2Ready()`，未就绪时同步 API 抛 SM_CRYPTO_NOT_READY。
  */
 
+/** SM2 密钥对（hex 字符串；公钥 04 开头 130 位） */
 export type Sm2KeyPair = {
 	privateKey : string
 	publicKey : string
 }
 
+/** 签名随机点（sm2GetPoint 返回）：私钥、公钥、签名随机数 k、[k]G 的 x 坐标 */
 export type Sm2Point = {
+	/** hex 私钥 */
 	privateKey : string
+	/** 04 开头 hex 公钥 */
 	publicKey : string
 	/** 签名随机数 k（hex，64 位） */
 	k : string
@@ -30,24 +34,35 @@ export type Sm2Point = {
 	x1 : string
 }
 
+/** sm2Sign 选项 */
 export type Sm2SignOptions = {
+	/** true 输出 DER 编码签名，默认 false（r||s 128 位 hex） */
 	der ?: boolean
+	/** 是否先做 SM3 摘要（默认 true；false 时 message 为已算好的摘要值） */
 	hash ?: boolean
+	/** 参与 Z 值计算的公钥（缺省由私钥推导） */
 	publicKey ?: string | null
+	/** 签名者标识，默认 "1234567812345678" */
 	userId ?: string | null
 }
 
+/** sm2VerifySignature 选项 */
 export type Sm2VerifyOptions = {
+	/** 签名为 DER 编码 */
 	der ?: boolean
+	/** message 为已算好的摘要值（不再做 SM3），需与签名一致 */
 	hash ?: boolean
+	/** 签名者标识，需与签名一致，默认 "1234567812345678" */
 	userId ?: string | null
 }
 
+/** sm3 选项 */
 export type Sm3Options = {
 	/** HMAC 密钥（hex）；null / 空串走普通杂凑 */
 	key ?: string | null
 }
 
+/** sm4Encrypt / sm4Decrypt 选项 */
 export type Sm4Options = {
 	/** "pkcs#5" | "pkcs#7"（默认）| 其他值不填充（与 sm-crypto 一致，"none"/"" 均表示不填充） */
 	padding ?: string | null
@@ -66,15 +81,25 @@ export type EnsureSm2Ready = () => Promise<void>
 
 /* ---------------- sm2 ---------------- */
 
+/** SM2 加密；cipherMode 1=C1C3C2（默认）0=C1C2C3，公钥非法抛 Error('Invalid public key') */
 export type Sm2Encrypt = (message : string, publicKey : string, cipherMode ?: number) => string
+/** SM2 解密；失败（错私钥 / 密文被改 / 模式不符）返回 ''，不抛错 */
 export type Sm2Decrypt = (cipherText : string, privateKey : string, cipherMode ?: number) => string
+/** 生成 SM2 密钥对 */
 export type Sm2GenerateKeyPair = () => Sm2KeyPair
+/** 由私钥推导公钥；私钥非法抛 Error('Invalid private key') */
 export type Sm2GetPublicKeyFromPrivateKey = (privateKey : string) => string
+/** 压缩公钥 → 02 / 03 开头 66 位 hex */
 export type Sm2CompressPublicKey = (publicKey : string) => string
+/** 比较两公钥是否等价（压缩 / 非压缩可互比） */
 export type Sm2ComparePublicKey = (publicKey1 : string, publicKey2 : string) => boolean
+/** 校验公钥合法性（含压缩公钥；非 hex 一律 false） */
 export type Sm2VerifyPublicKey = (publicKey : string) => boolean
+/** SM2 签名；options 见 Sm2SignOptions，der=false 输出 r||s 128 位 hex */
 export type Sm2Sign = (message : string, privateKey : string, options ?: Sm2SignOptions) => string
+/** SM2 验签；失败返回 false，不抛错，options 需与签名一致 */
 export type Sm2VerifySignature = (message : string, signature : string, publicKey : string, options ?: Sm2VerifyOptions) => boolean
+/** 获取签名随机点（调试 / 协议用） */
 export type Sm2GetPoint = () => Sm2Point
 
 /* ---------------- sm2 增强（参照 gmssl-rs） ---------------- */
@@ -86,13 +111,16 @@ export type Sm2ComputeZ = (publicKey : string, userId ?: string | null) => strin
 
 /* ---------------- sm3 ---------------- */
 
+/** SM3 摘要；options.key 为 hex 时计算 HMAC-SM3 */
 export type Sm3 = (message : string, options ?: Sm3Options) => string
 /** PBKDF2-HMAC-SM3（RFC 2898）；salt 为 hex（非空、≤ 64 字节），iterations ≥ 1 */
 export type Sm3Pbkdf2 = (password : string, saltHex : string, iterations ?: number, outLength ?: number) => string
 
 /* ---------------- sm4 ---------------- */
 
+/** SM4 加密；默认 ECB + pkcs#7，options 见 Sm4Options */
 export type Sm4Encrypt = (message : string, key : string, options ?: Sm4Options) => string
+/** SM4 解密；选项需与加密一致，失败返回 '' */
 export type Sm4Decrypt = (cipherText : string, key : string, options ?: Sm4Options) => string
 /** SM4-CTR（加解密同运算），data/key/iv 均为 hex */
 export type Sm4CtrCrypt = (dataHex : string, keyHex : string, ivHex : string) => string

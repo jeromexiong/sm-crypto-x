@@ -1,4 +1,5 @@
 // uasm 导出 API 类型提示（仅 IDE 语法提示用；UTS 侧契约见 ../utssdk/interface.uts）
+/** uasm 模块导出 API（uni.loadUasm / uni.loadUasmSync 返回的模块结构） */
 export interface SmCryptoXModule {
   /** 生成 SM2 密钥对。@returns "privateKey,publicKey"（逗号分隔，hex，公钥 04 开头 130 位） */
   sm2GenerateKeyPair(): string

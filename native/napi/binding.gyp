@@ -28,6 +28,20 @@
             'OTHER_LDFLAGS': ['-Wl,-undefined,dynamic_lookup', '-force_load', '$(SRCROOT)/../../rust-out/ios/$(PLATFORM_NAME)/$(CURRENT_ARCH)/libsm_crypto_core.a'],
           },
         }],
+        ['OS == "harmony"', {
+          # 绑定源码按 ArkTS / JSVM 双运行时各编译一次，Rust 核心只链接一次
+          'jsvm_sources': ['napi_binding.cc'],
+          'libraries': [
+            '<(rust-root)/target/<(rust-target)/release/libsm_crypto_core.a',
+            '-lace_napi.z',
+          ],
+          'conditions': [
+            ['harmony_runtime == "dual"', {
+              'ldflags!': ['-Wl,--unresolved-symbols=ignore-all'],
+              'ldflags': ['-Wl,--no-undefined'],
+            }],
+          ],
+        }],
         ['OS != "win"', { 'cflags': ['-fvisibility=hidden'] }],
       ],
     },

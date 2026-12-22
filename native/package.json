@@ -8,8 +8,9 @@
     "build": "./build-wasm.sh && ./build-native.sh",
     "build:wasm": "./build-wasm.sh",
     "build:app": "./build-native.sh",
-    "test": "node ../test/diff.mjs && SMX_TEST_NAPI=1 node ../test/diff.mjs && node ../test/mp-sim.mjs",
-    "build:napi-test": "./build-napi-test.sh"
+    "build:harmony": "./build-native.sh harmony",
+    "build:napi-test": "./build-napi-test.sh",
+    "test": "node ../test/diff.mjs && SMX_TEST_NAPI=1 node ../test/diff.mjs && node ../test/mp-sim.mjs && node ../test/harmony-sim.mjs"
   },
   "devDependencies": {
     "@dcloudio/uni-gyp": "^1.2.0"

@@ -1,0 +1,207 @@
+/**
+ * HarmonyOS 入口：sm-crypto-x（Rust/uasm 单核实现）
+ *
+ * 对外契约见 ../interface.uts；与 web / app-js / mp-weixin 入口签名一致。
+ * HarmonyOS 端 uasm 走 Node-API 原生库（uasm/app-harmony/libs/<abi>/libUasmSmCryptoX.so，
+ * ArkTS / JSVM 双运行时），uni.loadUasmSync 同步加载，所有 API 天然同步可用。
+ * 需蒸汽模式（vapor）；随机数来自系统 CSPRNG（getrandom）。
+ *
+ * 编译器对 uni.loadUasmSync('uni_modules/sm-crypto-x') 做 uasm 转换时注入
+ * 类型参数 loadUasmSync<SmCryptoX> 与 import { SmCryptoX }（名称 = 插件 id
+ * 驼峰首字母大写），因此本入口必须导出 SmCryptoX 接口，其签名即 uasm 原生
+ * 模块（napi_binding.cc / wasm_post.js）导出的同名同签名 API。
+ */
+
+/** uasm 原生模块导出契约（位置参数，无 options 包装） */
+export interface SmCryptoX {
+	/** 生成 SM2 密钥对。@returns "privateKey,publicKey"（逗号分隔，hex，公钥 04 开头 130 位） */
+	sm2GenerateKeyPair() : string
+	/** 由私钥推导公钥。@param privateKey hex 私钥 @returns 04 开头 hex 公钥 */
+	sm2GetPublicKeyFromPrivateKey(privateKey : string) : string
+	/** 压缩公钥。@param publicKey 04 开头 hex 公钥 @returns 02/03 开头压缩公钥 */
+	sm2CompressPublicKey(publicKey : string) : string
+	/** 比较两个公钥是否等价（压缩/非压缩可互比）。 */
+	sm2ComparePublicKey(publicKey1 : string, publicKey2 : string) : boolean
+	/** 校验公钥合法性（含压缩公钥；非 hex 一律 false）。 */
+	sm2VerifyPublicKey(publicKey : string) : boolean
+	/** SM2 加密。@param cipherMode 1=C1C3C2（默认）0=C1C2C3 @throws 公钥非法时抛 "Invalid public key" */
+	sm2Encrypt(message : string, publicKey : string, cipherMode ?: number) : string
+	/** SM2 解密。解密失败（错私钥/密文被改/模式不符）返回 ''，不抛错。@param cipherMode 需与加密一致 */
+	sm2Decrypt(cipherText : string, privateKey : string, cipherMode ?: number) : string
+	/** SM2 签名。@param hash 是否先做 SM3 摘要（默认 true）@param der 输出 DER 编码（默认 false，r||s 128 位 hex）@param userId 默认 "1234567812345678" */
+	sm2Sign(message : string, privateKey : string, hash ?: boolean, der ?: boolean, userId ?: string | null, publicKey ?: string | null) : string
+	/** SM2 验签。验签失败返回 false，不抛错。参数需与签名时一致。 */
+	sm2VerifySignature(message : string, signature : string, publicKey : string, hash ?: boolean, der ?: boolean, userId ?: string | null) : boolean
+	/** 获取签名随机点。@returns "privateKey,publicKey,k,x1"（调试/协议用） */
+	sm2GetPoint() : string
+	/** SM2 ECDH 密钥协商。@returns 共享密钥 x 坐标 32 字节 hex */
+	sm2Ecdh(privateKey : string, peerPublicKey : string) : string
+	/** 计算 SM2 用户 Z 值。@param userId 默认 "1234567812345678" */
+	sm2ComputeZ(publicKey : string, userId ?: string | null) : string
+	/** SM3 摘要。@param keyHex 为 hex 时计算 HMAC-SM3 @returns hex 摘要 */
+	sm3(message : string, keyHex ?: string | null) : string
+	/** PBKDF2-HMAC-SM3 密钥派生（RFC 2898）。@param iterations 迭代次数（≥ 1）@param outLength 输出字节数（默认 32）@returns hex */
+	sm3Pbkdf2(password : string, saltHex : string, iterations ?: number, outLength ?: number) : string
+	/** SM4 加密。@param padding "pkcs#5"|"pkcs#7"（默认）|其他=不填充 @param mode "cbc"|省略为 ECB @param ivHex CBC 必填 @param output "array" 返回 number[]，否则 hex */
+	sm4Encrypt(message : string, key : string, padding ?: string | null, mode ?: string | null, ivHex ?: string | null, output ?: string | null) : string | number[]
+	/** SM4 解密。失败（密文被改/密钥错）返回空结果；选项需与加密一致。 */
+	sm4Decrypt(cipherText : string, key : string, padding ?: string | null, mode ?: string | null, ivHex ?: string | null, output ?: string | null) : string | number[]
+	/** SM4-CTR 流加密（加解密同一函数）。@param dataHex 明文/密文 hex @returns hex */
+	sm4Ctr(dataHex : string, keyHex : string, ivHex : string) : string
+}
+
+let mod : any | null = null
+
+function getMod() : any {
+	if (mod == null) {
+		mod = uni.loadUasmSync('uni_modules/sm-crypto-x') as any
+	}
+	return mod
+}
+
+/** 与其他平台入口保持一致的就绪接口（App 端同步加载，立即就绪） */
+export function ensureSm2Ready() : Promise<void> {
+	try {
+		getMod()
+	} catch (e) {
+		// 加载失败必须以 Promise 拒绝暴露，与 web/小程序一致（否则同步异常会绕过调用方 catch）
+		return Promise.reject(e as Error)
+	}
+	return Promise.resolve()
+}
+
+function boolOption(options : UTSJSONObject | null, key : string, defaultValue : boolean) : boolean {
+	if (options == null) return defaultValue
+	const v = options[key]
+	if (v == null) return defaultValue
+	return v as boolean
+}
+
+function strOption(options : UTSJSONObject | null, key : string) : string | null {
+	if (options == null) return null
+	const v = options[key]
+	if (v == null) return null
+	return v as string
+}
+
+/* ---------------- sm2 ---------------- */
+
+/** SM2 加密。@param cipherMode 1=C1C3C2（默认）0=C1C2C3 @returns hex 密文 @throws 公钥非法抛 Error('Invalid public key') */
+export function sm2Encrypt(message : string, publicKey : string, cipherMode : number = 1) : string {
+	return getMod().sm2Encrypt(message, publicKey, cipherMode) as string
+}
+
+/** SM2 解密。失败（错私钥 / 密文被改 / 模式不符）返回 ''，不抛错；cipherMode 需与加密一致。 */
+export function sm2Decrypt(cipherText : string, privateKey : string, cipherMode : number = 1) : string {
+	return getMod().sm2Decrypt(cipherText, privateKey, cipherMode) as string
+}
+
+/** 生成 SM2 密钥对。@returns privateKey / publicKey（公钥 04 开头 130 位 hex） */
+export function sm2GenerateKeyPair() : UTSJSONObject {
+	const parts = (getMod().sm2GenerateKeyPair() as string).split(',')
+	return { privateKey: parts[0], publicKey: parts[1] } as UTSJSONObject
+}
+
+/** 由私钥推导公钥。@returns 04 开头 hex 公钥 @throws 私钥非法抛 Error('Invalid private key') */
+export function sm2GetPublicKeyFromPrivateKey(privateKey : string) : string {
+	return getMod().sm2GetPublicKeyFromPrivateKey(privateKey) as string
+}
+
+/** 压缩公钥。@returns 02 / 03 开头 66 位压缩公钥 hex */
+export function sm2CompressPublicKey(publicKey : string) : string {
+	return getMod().sm2CompressPublicKey(publicKey) as string
+}
+
+/** 比较两个公钥是否等价（压缩 / 非压缩可互比）。@returns true = 同一公钥 */
+export function sm2ComparePublicKey(publicKey1 : string, publicKey2 : string) : boolean {
+	return getMod().sm2ComparePublicKey(publicKey1, publicKey2) as boolean
+}
+
+/** 校验公钥合法性（含压缩公钥；含非 hex 字符一律 false）。 */
+export function sm2VerifyPublicKey(publicKey : string) : boolean {
+	return getMod().sm2VerifyPublicKey(publicKey) as boolean
+}
+
+/** SM2 签名。options：hash（默认 true，先 SM3 摘要）、der（默认 false，r||s 128 位 hex；true 输出 DER）、userId（默认 "1234567812345678"）、publicKey。@returns hex 签名 */
+export function sm2Sign(message : string, privateKey : string, options : UTSJSONObject | null = null) : string {
+	return getMod().sm2Sign(
+		message,
+		privateKey,
+		boolOption(options, 'hash', true),
+		boolOption(options, 'der', false),
+		strOption(options, 'userId'),
+		strOption(options, 'publicKey')
+	) as string
+}
+
+/** SM2 验签。验签失败返回 false，不抛错；options 需与签名一致（hash / der / userId）。 */
+export function sm2VerifySignature(message : string, signature : string, publicKey : string, options : UTSJSONObject | null = null) : boolean {
+	return getMod().sm2VerifySignature(
+		message,
+		signature,
+		publicKey,
+		boolOption(options, 'hash', true),
+		boolOption(options, 'der', false),
+		strOption(options, 'userId')
+	) as boolean
+}
+
+/** 获取签名随机点（调试 / 协议用）。@returns privateKey / publicKey / k / x1（k、x1 为 64 位 hex） */
+export function sm2GetPoint() : UTSJSONObject {
+	const parts = (getMod().sm2GetPoint() as string).split(',')
+	return { privateKey: parts[0], publicKey: parts[1], k: parts[2], x1: parts[3] } as UTSJSONObject
+}
+
+/** ECDH 密钥协商：返回共享密钥（[d]P 的 x 坐标，32 字节 hex），参照 gmssl sm2_do_ecdh */
+export function sm2Ecdh(privateKey : string, peerPublicKey : string) : string {
+	return getMod().sm2Ecdh(privateKey, peerPublicKey) as string
+}
+
+/** 签名者标识 Z（GM/T 0003.2），默认 userId = "1234567812345678" */
+export function sm2ComputeZ(publicKey : string, userId : string | null = null) : string {
+	return getMod().sm2ComputeZ(publicKey, userId) as string
+}
+
+/* ---------------- sm3 ---------------- */
+
+/** SM3 摘要。options.key 为 hex 时计算 HMAC-SM3。@returns hex 摘要 */
+export function sm3(message : string, options : UTSJSONObject | null = null) : string {
+	const key : string | null = strOption(options, 'key')
+	return getMod().sm3(message, key) as string
+}
+
+/** PBKDF2-HMAC-SM3（RFC 2898），参照 gmssl sm3_pbkdf2；salt 为 hex，iterations ≥ 1（默认 10000），outLength 默认 32 字节。@returns hex 派生密钥 */
+export function sm3Pbkdf2(password : string, saltHex : string, iterations : number = 10000, outLength : number = 32) : string {
+	return getMod().sm3Pbkdf2(password, saltHex, iterations, outLength) as string
+}
+
+/* ---------------- sm4 ---------------- */
+
+/** SM4 加密。默认 ECB + pkcs#7；options：padding（"pkcs#5" / "pkcs#7" / 其他=不填充）、mode（"cbc" 时需 iv）、iv、output（"array" 运行时返回字节数组，否则 hex）。 */
+export function sm4Encrypt(message : string, key : string, options : UTSJSONObject | null = null) : string {
+	return getMod().sm4Encrypt(
+		message,
+		key,
+		strOption(options, 'padding'),
+		strOption(options, 'mode'),
+		strOption(options, 'iv'),
+		strOption(options, 'output')
+	) as string
+}
+
+/** SM4 解密。选项需与加密一致；失败（密钥错 / 密文被改）返回 ''。 */
+export function sm4Decrypt(cipherText : string, key : string, options : UTSJSONObject | null = null) : string {
+	return getMod().sm4Decrypt(
+		cipherText,
+		key,
+		strOption(options, 'padding'),
+		strOption(options, 'mode'),
+		strOption(options, 'iv'),
+		strOption(options, 'output')
+	) as string
+}
+
+/** SM4-CTR（加解密同运算），data/key/iv 均为 hex；参照 gmssl sm4_ctr_encrypt */
+export function sm4CtrCrypt(dataHex : string, keyHex : string, ivHex : string) : string {
+	return getMod().sm4Ctr(dataHex, keyHex, ivHex) as string
+}
