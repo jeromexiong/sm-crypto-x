@@ -1,0 +1,16 @@
+{
+  "name": "sm-crypto-x-native-build",
+  "private": true,
+  "version": "1.0.0",
+  "description": "sm-crypto-x 构建工具链（Rust 核心 → uasm 产物），不随 App 打包",
+  "type": "commonjs",
+  "scripts": {
+    "build": "./build-wasm.sh && ./build-native.sh",
+    "build:wasm": "./build-wasm.sh",
+    "build:app": "./build-native.sh",
+    "test": "node ../test/diff.mjs && node ../test/mp-sim.mjs"
+  },
+  "devDependencies": {
+    "@dcloudio/uni-gyp": "^1.2.0"
+  }
+}

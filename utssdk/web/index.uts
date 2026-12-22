@@ -1,0 +1,162 @@
+/**
+ * H5 入口：sm-crypto-x（Rust/uasm 单核实现）
+ *
+ * 对外契约见 ../interface.uts；各平台入口（web / app-js / mp-weixin）签名一致，
+ * 仅加载方式不同：H5 与小程序走 uni.loadUasm（异步），App 走 uni.loadUasmSync。
+ *
+ * 语义对齐 sm-crypto 0.5.7：非法输入的抛错/空串行为与 JS 版一致；
+ * 随机数来自平台 CSPRNG（web 用 window.crypto，App 用系统 CSPRNG，小程序见 mp-weixin/rng-shim.js）。
+ */
+
+let modPromise : Promise<void> | null = null
+let mod : any | null = null
+
+function load() : Promise<void> {
+	if (mod != null) return Promise.resolve()
+	if (modPromise == null) {
+		modPromise = uni.loadUasm('uni_modules/sm-crypto-x').then((m : any) : void => {
+			mod = m
+		})
+	}
+	return modPromise
+}
+
+/** 等待国密核心就绪（可选：调用 sm2 加密/签名前 await 一次，避免首帧极快点击失败） */
+export function ensureSm2Ready() : Promise<void> {
+	return load()
+}
+
+function getMod() : any {
+	if (mod == null) {
+		throw new Error('SM_CRYPTO_NOT_READY: 请先 await ensureSm2Ready()')
+	}
+	return mod
+}
+
+function boolOption(options : UTSJSONObject | null, key : string, defaultValue : boolean) : boolean {
+	if (options == null) return defaultValue
+	const v = options[key]
+	if (v == null) return defaultValue
+	return v as boolean
+}
+
+function strOption(options : UTSJSONObject | null, key : string) : string | null {
+	if (options == null) return null
+	const v = options[key]
+	if (v == null) return null
+	return v as string
+}
+
+/* ---------------- sm2 ---------------- */
+
+export function sm2Encrypt(message : string, publicKey : string, cipherMode : number = 1) : string {
+	return getMod().sm2Encrypt(message, publicKey, cipherMode) as string
+}
+
+export function sm2Decrypt(cipherText : string, privateKey : string, cipherMode : number = 1) : string {
+	return getMod().sm2Decrypt(cipherText, privateKey, cipherMode) as string
+}
+
+export function sm2GenerateKeyPair() : UTSJSONObject {
+	const parts = (getMod().sm2GenerateKeyPair() as string).split(',')
+	return { privateKey: parts[0], publicKey: parts[1] } as UTSJSONObject
+}
+
+export function sm2GetPublicKeyFromPrivateKey(privateKey : string) : string {
+	return getMod().sm2GetPublicKeyFromPrivateKey(privateKey) as string
+}
+
+export function sm2CompressPublicKey(publicKey : string) : string {
+	return getMod().sm2CompressPublicKey(publicKey) as string
+}
+
+export function sm2ComparePublicKey(publicKey1 : string, publicKey2 : string) : boolean {
+	return getMod().sm2ComparePublicKey(publicKey1, publicKey2) as boolean
+}
+
+export function sm2VerifyPublicKey(publicKey : string) : boolean {
+	return getMod().sm2VerifyPublicKey(publicKey) as boolean
+}
+
+export function sm2Sign(message : string, privateKey : string, options : UTSJSONObject | null = null) : string {
+	return getMod().sm2Sign(
+		message,
+		privateKey,
+		boolOption(options, 'hash', true),
+		boolOption(options, 'der', false),
+		strOption(options, 'userId'),
+		strOption(options, 'publicKey')
+	) as string
+}
+
+export function sm2VerifySignature(message : string, signature : string, publicKey : string, options : UTSJSONObject | null = null) : boolean {
+	return getMod().sm2VerifySignature(
+		message,
+		signature,
+		publicKey,
+		boolOption(options, 'hash', true),
+		boolOption(options, 'der', false),
+		strOption(options, 'userId')
+	) as boolean
+}
+
+export function sm2GetPoint() : UTSJSONObject {
+	const parts = (getMod().sm2GetPoint() as string).split(',')
+	return { privateKey: parts[0], publicKey: parts[1], k: parts[2], x1: parts[3] } as UTSJSONObject
+}
+
+/** ECDH 密钥协商：返回共享密钥（[d]P 的 x 坐标，32 字节 hex），参照 gmssl sm2_do_ecdh */
+export function sm2Ecdh(privateKey : string, peerPublicKey : string) : string {
+	return getMod().sm2Ecdh(privateKey, peerPublicKey) as string
+}
+
+/** 签名者标识 Z（GM/T 0003.2），默认 userId = "1234567812345678" */
+export function sm2ComputeZ(publicKey : string, userId : string | null = null) : string {
+	return getMod().sm2ComputeZ(publicKey, userId) as string
+}
+
+/* ---------------- sm3 ---------------- */
+
+export function sm3(message : string, options : UTSJSONObject | null = null) : string {
+	const key : string | null = strOption(options, 'key')
+	return getMod().sm3(message, key) as string
+}
+
+/** PBKDF2-HMAC-SM3（RFC 2898），参照 gmssl sm3_pbkdf2；salt 为 hex，iterations ≥ 1 */
+export function sm3Pbkdf2(password : string, saltHex : string, iterations : number = 10000, outLength : number = 32) : string {
+	return getMod().sm3Pbkdf2(password, saltHex, iterations, outLength) as string
+}
+
+/* ---------------- sm4 ---------------- */
+
+export function sm4Encrypt(message : string, key : string, options : UTSJSONObject | null = null) : string {
+	return getMod().sm4Encrypt(
+		message,
+		key,
+		strOption(options, 'padding'),
+		strOption(options, 'mode'),
+		strOption(options, 'iv'),
+		strOption(options, 'output')
+	) as string
+}
+
+export function sm4Decrypt(cipherText : string, key : string, options : UTSJSONObject | null = null) : string {
+	return getMod().sm4Decrypt(
+		cipherText,
+		key,
+		strOption(options, 'padding'),
+		strOption(options, 'mode'),
+		strOption(options, 'iv'),
+		strOption(options, 'output')
+	) as string
+}
+
+/** SM4-CTR（加解密同运算），data/key/iv 均为 hex；参照 gmssl sm4_ctr_encrypt */
+export function sm4CtrCrypt(dataHex : string, keyHex : string, ivHex : string) : string {
+	return getMod().sm4Ctr(dataHex, keyHex, ivHex) as string
+}
+
+// 模块加载即开始异步装载（登录页加载 → 用户输入 → 点击登录，通常早已就绪）
+load().catch((e : any) : void => {
+	console.error('[sm-crypto-x] uasm load failed:', e)
+})

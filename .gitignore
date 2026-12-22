@@ -1,0 +1,8 @@
+# Rust 构建缓存
+native/rust/target/
+# uni-gyp / Node 构建中间产物（build-native.sh 可再生）
+native/build/
+native/rust-out/
+native/node_modules/
+native/package-lock.json
+.DS_Store

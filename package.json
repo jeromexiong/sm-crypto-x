@@ -1,0 +1,87 @@
+{
+  "id": "sm-crypto-x",
+  "displayName": "sm-crypto-x 国密 SM2/SM3/SM4 加密封装",
+  "version": "0.2.0",
+  "description": "sm-crypto 0.5.7 全量语义 + gmssl 风格增强（ECDH/PBKDF2/Z/CTR）；单一 Rust 核心经 uasm 输出 H5/微信小程序 WebAssembly 与 Android/iOS 原生库",
+  "keywords": [
+    "sm2",
+    "sm3",
+    "sm4",
+    "sm-crypto",
+    "国密",
+    "加密",
+    "uasm",
+    "wasm"
+  ],
+  "type": "module",
+  "engines": {
+    "HBuilderX": "^5.31.0",
+    "uni-app-x": "^5.31",
+    "uni-app": ""
+  },
+  "dcloudext": {
+    "type": "uts",
+    "sale": {
+      "regular": {
+        "price": "0.00"
+      },
+      "sourcecode": {
+        "price": "0.00"
+      }
+    },
+    "contact": {
+      "qq": "1540428743"
+    },
+    "declaration": {
+      "ads": "无",
+      "data": "插件不采集任何数据",
+      "permissions": "无"
+    },
+    "npmurl": "",
+    "darkmode": "x",
+    "i18n": "x",
+    "widescreen": "x"
+  },
+  "uni_modules": {
+    "platforms": {
+      "client": {
+        "uni-app-x": {
+          "web": {
+            "chrome": {
+              "extVersion": "0.2.0",
+              "minVersion": "80"
+            },
+            "safari": {
+              "extVersion": "0.2.0",
+              "minVersion": "12"
+            }
+          },
+          "app": {
+            "android": {
+              "extVersion": "0.2.0",
+              "minVersion": "23"
+            },
+            "ios": {
+              "extVersion": "0.2.0",
+              "minVersion": "15"
+            },
+            "harmony": "-"
+          },
+          "mp": {
+            "weixin": {
+              "extVersion": "0.2.0",
+              "minVersion": "2.25.3"
+            }
+          }
+        }
+      },
+      "cloud": {
+        "tcb": "x",
+        "aliyun": "x",
+        "alipay": "x"
+      }
+    }
+  },
+  "license": "MIT",
+  "repository": "https://github.com/jeromexiong/sm-crypto-x"
+}

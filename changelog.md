@@ -1,0 +1,25 @@
+## 0.2.0（2026-12-22）
+**架构重构**：4 套实现（H5 JS vendor / Android Kotlin / iOS Swift+BigInt / 小程序 JS vendor）→ 单一 Rust 核心 + uasm 全平台输出，显著降低维护面。
+
+- 核心：`native/rust`（sm2/sm3/sm4 + C ABI），语义对齐 sm-crypto 0.5.9，658 项全矩阵对拍通过（`test/diff.mjs`）。
+- 产物：H5 / 微信小程序 WebAssembly（emscripten 纯 C 导出 + post-js 胶水，**无 embind、无 `0n`，Web 构建不再需要 `-sWASM_BIGINT=0`**）；Android `libUasmSmCryptoX.so`（arm64-v8a / x86_64）；iOS `UasmSmCryptoX.xcframework`（真机 + 模拟器，最低 iOS 15）。
+- 入口：`utssdk/web`、`utssdk/app-js`、`utssdk/mp-weixin` 三入口签名一致；蒸汽模式 / 原生引擎共用 `app-js`（`uni.loadUasmSync`），不再区分 `app-android` / `app-ios` 实现。
+- 新增（参照 gmssl-rs）：`sm2Ecdh`、`sm2ComputeZ`、`sm3Pbkdf2`（PBKDF2-HMAC-SM3）、`sm4CtrCrypt`（SM4-CTR）。
+- sm4 `output='array'` 全平台支持（0.1.0 仅 H5）；sm4 支持 `pkcs#5`、ECB/CBC、`none` 不填充（与 0.5.9 一致）。
+- 小程序 RNG：`rng-shim.js` 改为 8KB 安全随机池 + 后台补池（原 32 字节一次性种子），耗尽抛 `SM2_RNG_EXHAUSTED`，仍不回退 `Math.random`。
+- 统一失败语义与 0.5.9 一致：程序性错误抛错、业务失败返回 `''`/`false`（旧 Kotlin/Swift 有的抛错有的返回空串，现各端一致）。
+- 移除：`utssdk/sm-crypto.esm.js`、`sm-crypto.mp.js`（90KB×2 JS vendor）、`app-android/Sm2Native.kt`、`app-ios/Sm2Native.swift` + 22 文件 BigInt；对拍参考换为 0.5.9（`test/ref/`，仅测试用）。
+- 对齐上游 0.5.9 加固（0.5.7 → 0.5.9）：非 der 签名要求恰好 128 位纯 hex、der 签名纯 hex 校验、公钥含非 hex 判非法、doDecrypt 校验密文格式与长度（防签名可延展性）。
+- 引擎要求：HBuilderX / uni-app-x ≥ 5.31（uasm）。
+
+## 0.1.0（2026-10-24）
+首个未发布版本（插件版本统一 0.1.0），对齐 sm-crypto 0.5.7 全量字符串 API。
+
+- H5：`utssdk/web/index.uts` + sm-crypto 0.5.7 ESM vendor；全量 sm2/sm3/sm4。
+- Android：`utssdk/app-android` Kotlin 原生（BigInteger + SecureRandom），蒸汽模式通过 uts-proxy 调用。
+- iOS：`utssdk/app-ios` Swift + 内置 BigInt 5.7.0（不走 SPM），x86_64 模拟器已验证。
+- 微信小程序：`utssdk/mp-weixin` 全量入口 + `rng-shim.js`（`wx.getRandomValues` 异步预取 + 同步 crypto 垫片）+ `sm-crypto.mp.js`（rng 懒初始化）。
+- vendor 重新打包：`sm-crypto.esm.js` / `sm-crypto.mp.js` 中 jsbn 1.1.0 全部内联，**不再包含 `node_modules` 字样/模块 key**；保留 upstream MIT 头。
+- 验证：H5 e2e 26 passed；Android 真机 uts-proxy 全 API 日志；iOS 473 项对拍 + 模拟器全 API 日志；mp DevTools 3.17.4 + Node 模拟全 API。
+- 修复：`pages.json` privacy 页 `backgroundColor/backgroundColorContent: transparent`（非法 hexColor）→ `#FFFFFF`。
+- 限制：`sm4 output='array'` 未支持；`sm2GetPoint` 的 k/x1 为 hex 字符串；签名 `pointPool` 未支持；HarmonyOS 未实现。

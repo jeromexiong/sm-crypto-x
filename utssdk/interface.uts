@@ -1,0 +1,98 @@
+/**
+ * sm-crypto-x 对外 API 契约（对齐 sm-crypto 0.5.9，另有 gmssl 风格增强）
+ *
+ * 实现：单一 Rust 核心（native/rust）经 uasm 输出全平台：
+ *   - H5 / 微信小程序：WebAssembly（uasm/web、uasm/mp-weixin）
+ *   - App（蒸汽模式 / 原生引擎）：Node-API 原生库（uasm/app-android、uasm/app-ios）
+ *
+ * 本文件仅做签名声明，入口文件不 import 它（H5 的 Vite 会把类型导入解析成
+ * `../interface` 并 500）。入口实现与本文件签名保持一致。
+ *
+ * 失败语义（与 sm-crypto 0.5.9 JS 一致）：
+ *   - 程序性错误抛异常：如 sm2Encrypt 传非法公钥 → Error('Invalid public key')，
+ *     sm4 key/iv/padding 非法 → Error('key is invalid' / 'iv is invalid' / 'padding is invalid')；
+ *   - 业务失败返回空串或 false：如 sm2Decrypt 解密失败（错私钥 / 密文被改）→ ''，
+ *     验签失败 → false；
+ *   - 各端统一调用前可 `await ensureSm2Ready()`，未就绪时同步 API 抛 SM_CRYPTO_NOT_READY。
+ */
+
+export type Sm2KeyPair = {
+	privateKey : string
+	publicKey : string
+}
+
+export type Sm2Point = {
+	privateKey : string
+	publicKey : string
+	/** 签名随机数 k（hex，64 位） */
+	k : string
+	/** [k]G 的 x 坐标（hex，64 位） */
+	x1 : string
+}
+
+export type Sm2SignOptions = {
+	der ?: boolean
+	hash ?: boolean
+	publicKey ?: string | null
+	userId ?: string | null
+}
+
+export type Sm2VerifyOptions = {
+	der ?: boolean
+	hash ?: boolean
+	userId ?: string | null
+}
+
+export type Sm3Options = {
+	/** HMAC 密钥（hex）；null / 空串走普通杂凑 */
+	key ?: string | null
+}
+
+export type Sm4Options = {
+	/** "pkcs#5" | "pkcs#7"（默认）| 其他值不填充（与 sm-crypto 一致，"none"/"" 均表示不填充） */
+	padding ?: string | null
+	/** "cbc" 时启用 CBC（小写匹配，其他值按 ECB），需要 iv */
+	mode ?: string | null
+	/** CBC 初始向量（hex，32 位） */
+	iv ?: string | null
+	/** "array" 时返回 number[]（运行时），其余返回 hex / 明文字符串 */
+	output ?: string | null
+}
+
+/* ---------------- 生命周期 ---------------- */
+
+/** 等待国密核心（与小程序安全随机池）就绪。App 端立即 resolve。 */
+export type EnsureSm2Ready = () => Promise<void>
+
+/* ---------------- sm2 ---------------- */
+
+export type Sm2Encrypt = (message : string, publicKey : string, cipherMode ?: number) => string
+export type Sm2Decrypt = (cipherText : string, privateKey : string, cipherMode ?: number) => string
+export type Sm2GenerateKeyPair = () => Sm2KeyPair
+export type Sm2GetPublicKeyFromPrivateKey = (privateKey : string) => string
+export type Sm2CompressPublicKey = (publicKey : string) => string
+export type Sm2ComparePublicKey = (publicKey1 : string, publicKey2 : string) => boolean
+export type Sm2VerifyPublicKey = (publicKey : string) => boolean
+export type Sm2Sign = (message : string, privateKey : string, options ?: Sm2SignOptions) => string
+export type Sm2VerifySignature = (message : string, signature : string, publicKey : string, options ?: Sm2VerifyOptions) => boolean
+export type Sm2GetPoint = () => Sm2Point
+
+/* ---------------- sm2 增强（参照 gmssl-rs） ---------------- */
+
+/** ECDH 密钥协商：返回 [d]P_peer 的 x 坐标（32 字节 hex），双方结果一致 */
+export type Sm2Ecdh = (privateKey : string, peerPublicKey : string) => string
+/** 签名者标识 Z = SM3(ENTL || ID || a || b || Gx || Gy || Px || Py)（hex），默认 userId "1234567812345678" */
+export type Sm2ComputeZ = (publicKey : string, userId ?: string | null) => string
+
+/* ---------------- sm3 ---------------- */
+
+export type Sm3 = (message : string, options ?: Sm3Options) => string
+/** PBKDF2-HMAC-SM3（RFC 2898）；salt 为 hex（非空、≤ 64 字节），iterations ≥ 1 */
+export type Sm3Pbkdf2 = (password : string, saltHex : string, iterations ?: number, outLength ?: number) => string
+
+/* ---------------- sm4 ---------------- */
+
+export type Sm4Encrypt = (message : string, key : string, options ?: Sm4Options) => string
+export type Sm4Decrypt = (cipherText : string, key : string, options ?: Sm4Options) => string
+/** SM4-CTR（加解密同运算），data/key/iv 均为 hex */
+export type Sm4CtrCrypt = (dataHex : string, keyHex : string, ivHex : string) => string

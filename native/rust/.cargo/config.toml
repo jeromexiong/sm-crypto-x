@@ -1,0 +1,7 @@
+[target.aarch64-linux-android]
+linker = "/Users/jerome/Library/Android/sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/darwin-x86_64/bin/aarch64-linux-android23-clang"
+rustflags = ["-C", "link-arg=-Wl,--gc-sections"]
+
+[target.x86_64-linux-android]
+linker = "/Users/jerome/Library/Android/sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/darwin-x86_64/bin/x86_64-linux-android23-clang"
+rustflags = ["-C", "link-arg=-Wl,--gc-sections"]
