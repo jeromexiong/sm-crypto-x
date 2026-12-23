@@ -8,5 +8,5 @@ native/package-lock.json
 .DS_Store
 # 宿主 NAPI 测试件（build-napi-test.sh 可再生）
 test/smx_napi_test.node
-# 计划/规格文档（仅本地，不提交）
-docs/superpowers/
+# 计划/规格文档与 .superpowers 工作目录（仅本地，不提交）
+**/*superpowers/
