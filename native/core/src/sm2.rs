@@ -9,7 +9,7 @@ use sm2::elliptic_curve::subtle::{Choice, CtOption};
 use sm2::{AffinePoint, FieldBytes, NonZeroScalar, ProjectivePoint, Scalar, U256};
 
 use crate::hexutf::{hex_encode, jsbn_int_at};
-use crate::sm3ops;
+use crate::sm3;
 
 const P_HEX: &str = "FFFFFFFEFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00000000FFFFFFFFFFFFFFFF";
 const A_HEX: &str = "FFFFFFFEFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00000000FFFFFFFFFFFFFFFC";
@@ -278,7 +278,7 @@ fn kdf(z: &[u8], len: usize) -> Vec<u8> {
         let mut data = Vec::with_capacity(z.len() + 4);
         data.extend_from_slice(z);
         data.extend_from_slice(&counter.to_be_bytes());
-        out.extend_from_slice(&sm3ops::digest(&data));
+        out.extend_from_slice(&sm3::digest(&data));
         counter += 1;
     }
     out.truncate(len);
@@ -303,7 +303,7 @@ pub fn encrypt(msg: &[u8], pub_hex: &str, cipher_mode: u32) -> Result<String, &'
     c3_data.extend_from_slice(&x2);
     c3_data.extend_from_slice(msg);
     c3_data.extend_from_slice(&y2);
-    let c3 = sm3ops::digest(&c3_data);
+    let c3 = sm3::digest(&c3_data);
 
     let mut z = Vec::with_capacity(64);
     z.extend_from_slice(&x2);
@@ -358,7 +358,7 @@ pub fn decrypt(ct_hex: &str, priv_hex: &str, cipher_mode: u32) -> Result<String,
     c3_data.extend_from_slice(&x2);
     c3_data.extend_from_slice(&msg);
     c3_data.extend_from_slice(&y2);
-    if hex_encode(&sm3ops::digest(&c3_data)) != c3_hex {
+    if hex_encode(&sm3::digest(&c3_data)) != c3_hex {
         return Ok(String::new());
     }
     match crate::hexutf::utf8_decode_strict(&msg) {
@@ -393,7 +393,7 @@ pub fn compute_z(pub_hex: &str, user_id: &str) -> Result<String, &'static str> {
     }
     data.extend_from_slice(&px);
     data.extend_from_slice(&py);
-    Ok(hex_encode(&sm3ops::digest(&data)))
+    Ok(hex_encode(&sm3::digest(&data)))
 }
 
 /// e = SM3(ZA || M) as a scalar (sm-crypto `getHash` result).
@@ -402,7 +402,7 @@ fn hash_to_scalar(msg: &[u8], pub_hex: &str, user_id: &str) -> Result<Scalar, &'
     let z = crate::hexutf::hex_decode(&z_hex).ok_or("Invalid public key")?;
     let mut data = z;
     data.extend_from_slice(msg);
-    Ok(scalar_from_be_bytes(&sm3ops::digest(&data)))
+    Ok(scalar_from_be_bytes(&sm3::digest(&data)))
 }
 
 pub struct SignOpts<'a> {

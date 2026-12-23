@@ -255,13 +255,20 @@ dependencies = [
 ]
 
 [[package]]
-name = "sm-crypto-core"
-version = "1.0.0"
+name = "sm-core"
+version = "0.1.0"
 dependencies = [
  "getrandom",
  "sm2",
  "sm3",
  "sm4",
+]
+
+[[package]]
+name = "sm-crypto-x-capi"
+version = "1.0.0"
+dependencies = [
+ "sm-core",
 ]
 
 [[package]]

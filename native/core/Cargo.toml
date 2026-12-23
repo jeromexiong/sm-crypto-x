@@ -1,0 +1,15 @@
+[package]
+name = "sm-core"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[lib]
+name = "sm_core"
+path = "src/lib.rs"
+
+[dependencies]
+sm2 = { version = "0.14.0", default-features = false, features = ["arithmetic"] }
+sm3 = { version = "0.5.0", default-features = false }
+sm4 = { version = "0.6.0", default-features = false }
+getrandom = "0.4"
