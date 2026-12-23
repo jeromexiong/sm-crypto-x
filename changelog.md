@@ -1,5 +1,9 @@
-## Unreleased
-- 内部重构：`native/rust` 拆为 Cargo workspace（`native/core` = 纯 Rust 核心 `sm-core`，`native/rust` = `smx_*` C ABI 薄壳）；新增核心能力 SM4-GCM（暂未暴露到 UTS API），供 `gmssl-fast` 复用。UTS API 与 C ABI 行为不变，691 项对拍三后端全绿。
+## 0.4.0 (2026-12-23)
+**内部架构**：`native/rust` 拆为 Cargo workspace（`native/core` = 纯 Rust 核心 crate `sm-core`，`native/rust` = `smx_*` C ABI 薄壳，包 `sm-crypto-x-capi`，产物仍为 `libsm_crypto_core.a`）。
+
+- `sm-core` 新增能力（供 `gmssl-fast` 等下游复用，暂未暴露到 UTS API）：SM2 字节级解密 `decrypt_bytes`（原始明文字节，不改 UTS 行为）；SM4-GCM 认证加密（nonce 12 字节 / tag 16 字节 / 恒定时间比对）。
+- 全平台产物用 workspace 重建：H5 / 微信小程序 wasm、Android / iOS 原生库、HarmonyOS `.so`（DevEco Studio OpenHarmony NDK，HarmonyOS 26.0.1 / API 26）。
+- 验证：`cargo test --workspace` 6 passed；691 项全矩阵对拍三后端（wasm / NAPI / fallback）全绿；mp-sim 15/0、harmony-sim 19/0；UTS API、C ABI 签名与失败语义不变。
 
 ## 0.3.0 (2026-12-22)
 **uni-app（vue3）支持**：H5 与微信小程序新增兼容加载层，同一套 API 现可同时服务 uni-app x 与 uni-app（vue3）。
