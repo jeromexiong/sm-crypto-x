@@ -1,3 +1,6 @@
+## Unreleased
+- 内部重构：`native/rust` 拆为 Cargo workspace（`native/core` = 纯 Rust 核心 `sm-core`，`native/rust` = `smx_*` C ABI 薄壳）；新增核心能力 SM4-GCM（暂未暴露到 UTS API），供 `gmssl-fast` 复用。UTS API 与 C ABI 行为不变，691 项对拍三后端全绿。
+
 ## 0.3.0 (2026-12-22)
 **uni-app（vue3）支持**：H5 与微信小程序新增兼容加载层，同一套 API 现可同时服务 uni-app x 与 uni-app（vue3）。
 

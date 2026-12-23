@@ -262,7 +262,7 @@ SM4 的 `padding`、`mode`、`iv`、`output` 选项见上文 [SM4 加解密](#sm
 
 ### 架构
 
-一套 Rust 核心（`native/rust`）经 uasm 输出全平台产物，各端共用同一套 API 契约（[`utssdk/interface.uts`](utssdk/interface.uts)）：
+Cargo workspace 内的 Rust 核心（`native/core`：纯 Rust 核心 crate `sm-core`（SM2/SM3/SM4/SM4-GCM + hex 工具）；`native/rust`：`smx_*` C ABI 薄壳（包 `sm-crypto-x-capi`），产物仍为 `libsm_crypto_core.a`）经 uasm 输出全平台产物，各端共用同一套 API 契约（[`utssdk/interface.uts`](utssdk/interface.uts)）。SM4-GCM 已在 `sm-core` 中实现但暂未暴露到 UTS API：
 
 | 平台 | 载体 | 说明 |
 | --- | --- | --- |
@@ -321,8 +321,10 @@ sm-crypto-x/
 │   └── mp-weixin/
 │       ├── index.uts            # 小程序入口（uni-app x: uni.loadUasm；uni-app vue3: wasm-loader）
 │       └── rng-shim.js          # wx.getRandomValues 安全随机池
+├── Cargo.toml                   # Cargo workspace 根（members: native/core、native/rust；release/dev profile）
 ├── native/                      # Rust 核心与构建工具链（不随 App 打包）
-│   ├── rust/                    # sm2 / sm3 / sm4 + C ABI
+│   ├── core/                    # sm-core：纯 Rust 核心（SM2 / SM3 / SM4 / SM4-GCM + hex 工具）
+│   ├── rust/                    # sm-crypto-x-capi：smx_* C ABI 薄壳 + 构建脚本（产物 libsm_crypto_core.a）
 │   ├── wasm/                    # emscripten 入口 + post-js 胶水
 │   ├── napi/                    # Node-API 胶水
 │   ├── build-wasm.sh            # → uasm/web、uasm/mp-weixin、utssdk/smx-wasm-b64.js
@@ -346,6 +348,8 @@ npm install                 # 装 @dcloudio/uni-gyp
 ./build-napi-test.sh        # 宿主 .node（NAPI 胶水测试件）
 npm test                    # 对拍 ×3（wasm + NAPI + fallback 各 691 例）+ 小程序转换仿真 + harmony 仿真
 ```
+
+`cargo` 需从仓库根 workspace 运行（workspace 根 `Cargo.toml` 统一管理 `sm-core` 与 `sm-crypto-x-capi`；各构建脚本已从 `native/rust` 子目录调用并自动解析到根 workspace，产物路径不变）。`native/rust/.cargo/config.toml` 中的 Android NDK linker 配置保留。
 
 构建 HarmonyOS 需要 HarmonyOS / OpenHarmony NDK（`OHOS_NDK_HOME`，需含 `ark_runtime/jsvm.h` 与 `libjsvm`）及 Rust 目标 `aarch64-unknown-linux-ohos` / `x86_64-unknown-linux-ohos`（脚本会自动 `rustup target add`）。
 
