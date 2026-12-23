@@ -322,16 +322,27 @@ pub fn encrypt(msg: &[u8], pub_hex: &str, cipher_mode: u32) -> Result<String, &'
 }
 
 pub fn decrypt(ct_hex: &str, priv_hex: &str, cipher_mode: u32) -> Result<String, &'static str> {
+    match decrypt_bytes(ct_hex, priv_hex, cipher_mode)? {
+        None => Ok(String::new()),
+        Some(msg) => crate::hexutf::utf8_decode_strict(&msg).map_err(|_| "Malformed UTF-8 data"),
+    }
+}
+
+pub fn decrypt_bytes(
+    ct_hex: &str,
+    priv_hex: &str,
+    cipher_mode: u32,
+) -> Result<Option<Vec<u8>>, &'static str> {
     let d = parse_private_key(priv_hex).ok_or("Invalid private key")?;
     let d_nz = nonzero(d).ok_or("Invalid private key")?;
     // 0.5.9：密文必须是纯 hex 串且至少 C1(64B)+C3(32B)
     if !crate::hexutf::is_hex_string(ct_hex) || ct_hex.len() < 128 + 64 {
-        return Ok(String::new());
+        return Ok(None);
     }
     let c1_hex = format!("04{}", &ct_hex[0..128]);
     let c1 = match decode_point(&c1_hex) {
         Some(Some(p)) => p,
-        _ => return Ok(String::new()),
+        _ => return Ok(None),
     };
     let (c3_hex, c2_hex) = if cipher_mode == 0 {
         (
@@ -359,12 +370,9 @@ pub fn decrypt(ct_hex: &str, priv_hex: &str, cipher_mode: u32) -> Result<String,
     c3_data.extend_from_slice(&msg);
     c3_data.extend_from_slice(&y2);
     if hex_encode(&sm3::digest(&c3_data)) != c3_hex {
-        return Ok(String::new());
+        return Ok(None);
     }
-    match crate::hexutf::utf8_decode_strict(&msg) {
-        Ok(s) => Ok(s),
-        Err(_) => Err("Malformed UTF-8 data"),
-    }
+    Ok(Some(msg))
 }
 
 /// ZA = SM3(ENTL || ID || a || b || Gx || Gy || Px || Py), sm-crypto `getHash` part 1.
@@ -669,4 +677,30 @@ fn der_decode(input: &str) -> Option<(Scalar, Scalar)> {
     let r = scalar_from_int_checked(&bytes[r_start..r_end])?;
     let s = scalar_from_int_checked(&bytes[s_start..s_end])?;
     Some((r, s))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decrypt_bytes_returns_raw_binary_plaintext() {
+        let priv_hex = "4c62eeb136f771702e809e0d72c8114395f7b1952a32d0f2f6d3bb52c37ae8f6";
+        let pub_hex = pub_from_priv(priv_hex).unwrap();
+        let msg = b"\xff\xfe\x00A";
+        let ct = encrypt(msg, &pub_hex, 1).unwrap();
+        assert_eq!(decrypt_bytes(&ct, priv_hex, 1), Ok(Some(msg.to_vec())));
+        assert_eq!(decrypt(&ct, priv_hex, 1), Err("Malformed UTF-8 data"));
+        assert_eq!(decrypt_bytes(&ct, priv_hex, 0), Ok(None));
+    }
+
+    #[test]
+    fn decrypt_bytes_reports_business_failure_as_none() {
+        let priv_hex = "4c62eeb136f771702e809e0d72c8114395f7b1952a32d0f2f6d3bb52c37ae8f6";
+        assert_eq!(decrypt_bytes("", priv_hex, 1), Ok(None));
+        assert_eq!(decrypt_bytes("00", priv_hex, 1), Ok(None));
+        assert_eq!(decrypt_bytes("zz", priv_hex, 1), Ok(None));
+        assert_eq!(decrypt_bytes(&"00".repeat(96), priv_hex, 1), Ok(None));
+        assert_eq!(decrypt_bytes(&"00".repeat(96), "zz", 1), Err("Invalid private key"));
+    }
 }
