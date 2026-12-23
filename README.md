@@ -349,7 +349,7 @@ npm install                 # 装 @dcloudio/uni-gyp
 npm test                    # 对拍 ×3（wasm + NAPI + fallback 各 691 例）+ 小程序转换仿真 + harmony 仿真
 ```
 
-`cargo` 需从仓库根 workspace 运行（workspace 根 `Cargo.toml` 统一管理 `sm-core` 与 `sm-crypto-x-capi`；各构建脚本已从 `native/rust` 子目录调用并自动解析到根 workspace，产物路径不变）。`native/rust/.cargo/config.toml` 中的 Android NDK linker 配置保留。
+`cargo` 命令可在 `native/rust`（或任意 workspace 成员目录）下运行：Cargo 会自动解析到仓库根的 workspace `Cargo.toml`（`sm-core` + `sm-crypto-x-capi`），产物路径不变；`native/rust/.cargo/config.toml` 中的 Android NDK linker 配置只在 `native/rust` 目录下调用时生效（各构建脚本已 `cd` 到该目录）。
 
 构建 HarmonyOS 需要 HarmonyOS / OpenHarmony NDK（`OHOS_NDK_HOME`，需含 `ark_runtime/jsvm.h` 与 `libjsvm`）及 Rust 目标 `aarch64-unknown-linux-ohos` / `x86_64-unknown-linux-ohos`（脚本会自动 `rustup target add`）。
 
